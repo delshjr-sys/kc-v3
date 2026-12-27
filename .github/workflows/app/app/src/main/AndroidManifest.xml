@@ -27,6 +27,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".Chat3Activity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".RadioService"
             android:exported="false"
@@ -34,6 +40,11 @@
 
         <service
             android:name=".KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".IrcService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
