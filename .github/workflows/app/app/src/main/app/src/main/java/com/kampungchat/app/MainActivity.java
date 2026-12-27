@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
         for (View p : pages) { p.setVisibility(View.GONE); content.addView(p); }
 
         // Footer above navigation, all tabs
-        TextView footer = text("App version 3.0 by DeL\n© 2002-2026 KampungChat IRC Network. All rights reserved.", 11, GREY, false);
+        TextView footer = text("App version 3.1 by DeL\n© 2002-2026 KampungChat IRC Network. All rights reserved.", 11, GREY, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(dp(8), dp(8), dp(8), dp(8));
         root.addView(divider());
@@ -196,10 +196,20 @@ public class MainActivity extends Activity {
         chatChooser.setPadding(dp(20), dp(18), dp(20), dp(18));
         chatChooser.addView(label("COMMUNITY CHAT"));
         chatChooser.addView(text("Choose a room", 34, Color.WHITE, true));
-        TextView sub = text("Join a real-time conversation in either official KampungChat room.", 16, GREY, false);
+        TextView sub = text("Join a real-time conversation in any official KampungChat room.", 16, GREY, false);
         sub.setPadding(0, dp(10), 0, dp(8)); chatChooser.addView(sub);
         chatChooser.addView(roomCard("CHATROOM 1", "Enter the first official room", "https://kampungchat.org/chatroom-1/"));
         chatChooser.addView(roomCard("CHATROOM 2", "Enter the second official room", "https://kampungchat.org/chatroom-2/"));
+
+        LinearLayout c3 = card();
+        c3.addView(label("STAY CONNECTED"));
+        TextView c3t = text("CHATROOM 3", 28, Color.WHITE, true);
+        c3t.setPadding(0, dp(8), 0, 0); c3.addView(c3t);
+        TextView c3d = text("Native version, stays connected when you switch apps   →", 15, GREY, false);
+        c3d.setPadding(0, dp(8), 0, 0); c3.addView(c3d);
+        c3.setOnClickListener(v -> startActivity(new Intent(this, Chat3Activity.class)));
+        chatChooser.addView(c3);
+
         LinearLayout first = card();
         first.addView(text("Joining for the first time?", 17, Color.WHITE, true));
         TextView fd = text("Enter a nickname in the room to join. Keep personal details out of public chat.", 14, GREY, false);
