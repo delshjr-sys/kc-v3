@@ -218,7 +218,12 @@ public class MainActivity extends Activity {
         chatWeb = makeWeb(null);
         webBox.addView(chatWeb, new LinearLayout.LayoutParams(-1, 0, 1));
         f.addView(webBox);
-        back.setOnClickListener(v -> { webBox.setVisibility(View.GONE); sv.setVisibility(View.VISIBLE); });
+        back.setOnClickListener(v -> {
+            webBox.setVisibility(View.GONE);
+            sv.setVisibility(View.VISIBLE);
+            chatWeb.loadUrl("about:blank");
+            stopKeepAlive();
+        });
         f.setTag(new Object[]{sv, webBox});
         return f;
     }
@@ -235,6 +240,7 @@ public class MainActivity extends Activity {
             ((View) tag[0]).setVisibility(View.GONE);
             ((View) tag[1]).setVisibility(View.VISIBLE);
             chatWeb.loadUrl(url);
+            startKeepAlive();
         });
         return c;
     }
@@ -259,13 +265,28 @@ public class MainActivity extends Activity {
         return sv;
     }
 
-        View makeRegister() {
+    View makeRegister() {
         registerWeb = makeWeb("https://login.kampungchat.org/register");
         WebSettings s = registerWeb.getSettings();
         s.setSupportZoom(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
         return registerWeb;
+    }
+
+    void startKeepAlive() {
+        Intent svc = new Intent(this, KeepAliveService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc);
+        else startService(svc);
+    }
+
+    void stopKeepAlive() {
+        stopService(new Intent(this, KeepAliveService.class));
+    }
+
+    @Override protected void onDestroy() {
+        stopKeepAlive();
+        super.onDestroy();
     }
 
     @Override public void onBackPressed() {
