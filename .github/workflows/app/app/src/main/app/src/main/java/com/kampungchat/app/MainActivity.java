@@ -104,12 +104,19 @@ public class MainActivity extends Activity {
         }
         root.addView(bar);
         setContentView(root);
-        show(0);
+        show(getIntent().getIntExtra("tab", 0));
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        show(intent.getIntExtra("tab", 0));
     }
 
     View divider() { View v = new View(this); v.setBackgroundColor(LINE); v.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(1))); return v; }
 
     void show(int idx) {
+        if (idx < 0 || idx > 3) idx = 0;
         current = idx;
         for (int i = 0; i < 4; i++) {
             nav[i].setTextColor(i == idx ? GOLD : Color.WHITE);
@@ -148,7 +155,7 @@ public class MainActivity extends Activity {
         sub.setPadding(0, dp(10), 0, dp(8)); l.addView(sub);
 
         Button chat = new Button(this);
-        chat.setText("💬   Chatroom");
+        chat.setText("💬 Chatroom");
         chat.setTextSize(17); chat.setTextColor(Color.BLACK); chat.setTypeface(null, Typeface.BOLD);
         GradientDrawable gb = new GradientDrawable(); gb.setColor(GOLD); gb.setCornerRadius(dp(14));
         chat.setBackground(gb);
@@ -164,7 +171,7 @@ public class MainActivity extends Activity {
             "Enjoy the radio while you chat! Use headphones for the best experience."
         };
         for (int i = 0; i < r.length; i++) {
-            TextView t = text((i + 1) + "    " + r[i], 15, Color.WHITE, false);
+            TextView t = text((i + 1) + " " + r[i], 15, Color.WHITE, false);
             t.setPadding(0, dp(12), 0, 0); rules.addView(t);
         }
         l.addView(rules);
@@ -209,7 +216,7 @@ public class MainActivity extends Activity {
         c3.addView(label("OTHER OPTIONAL ROOM"));
         TextView c3t = text("CHATROOM 3", 28, Color.WHITE, true);
         c3t.setPadding(0, dp(8), 0, 0); c3.addView(c3t);
-        TextView c3d = text("Native version, stays online when you switch apps   →", 15, GREY, false);
+        TextView c3d = text("Native version, stays online when you switch apps →", 15, GREY, false);
         c3d.setPadding(0, dp(8), 0, 0); c3.addView(c3d);
         c3.setOnClickListener(v -> startActivity(new Intent(this, Chat3Activity.class)));
         chatChooser.addView(c3);
@@ -221,7 +228,7 @@ public class MainActivity extends Activity {
         webBox.setOrientation(LinearLayout.VERTICAL);
         webBox.setVisibility(View.GONE);
         Button back = new Button(this);
-        back.setText("←  Rooms"); back.setTextColor(GOLD); back.setBackgroundColor(Color.TRANSPARENT);
+        back.setText("← Rooms"); back.setTextColor(GOLD); back.setBackgroundColor(Color.TRANSPARENT);
         back.setGravity(Gravity.LEFT);
         webBox.addView(back);
         chatWeb = makeWeb(null);
@@ -242,7 +249,7 @@ public class MainActivity extends Activity {
         c.addView(label("OFFICIAL ROOM"));
         TextView t = text(title, 28, Color.WHITE, true);
         t.setPadding(0, dp(8), 0, 0); c.addView(t);
-        TextView d = text(desc + "   →", 15, GREY, false);
+        TextView d = text(desc + " →", 15, GREY, false);
         d.setPadding(0, dp(8), 0, 0); c.addView(d);
         c.setOnClickListener(v -> {
             Object[] tag = (Object[]) ((View) c.getParent().getParent().getParent()).getTag();
