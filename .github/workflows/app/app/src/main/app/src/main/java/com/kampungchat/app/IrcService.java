@@ -6,6 +6,7 @@ import android.content.pm.ServiceInfo;
 import android.os.*;
 import java.io.*;
 import java.net.*;
+import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
 import javax.net.ssl.*;
@@ -31,6 +32,7 @@ public class IrcService extends Service {
     public static final Map<String, List<Line>> buffers = new LinkedHashMap<>();
     public static final Map<String, Map<String, String>> users = new HashMap<>();
     public static final Map<String, String> topics = new HashMap<>();
+    public static final Map<String, String> chanModes = new HashMap<>();
     public static final Set<String> ignored = new HashSet<>();
     public static String myNick = "";
     public static boolean connected = false;
@@ -46,6 +48,13 @@ public class IrcService extends Service {
     private int notifId = 100;
 
     public void setListener(Listener l) { listener = l; }
+
+    public static String stripCodes(String s) {
+        if (s == null) return "";
+        return s.replaceAll("\u0003[0-9]{0,2}(,[0-9]{1,2})?", "")
+                .replace("\u0002", "").replace("\u001F", "")
+                .replace("\u000F", "").replace("\u001D", "").replace("\u001E", "");
+    }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -103,9 +112,7 @@ public class IrcService extends Service {
                             s.startHandshake();
                             ssl = s;
                             break outer;
-                        } catch (Exception e) {
-                            lastFail = e;
-                        }
+                        } catch (Exception e) { lastFail = e; }
                     }
                 }
                 if (ssl == null) throw lastFail != null ? lastFail
@@ -196,8 +203,15 @@ public class IrcService extends Service {
             .setPriority(Notification.PRIORITY_HIGH)
             .setDefaults(Notification.DEFAULT_ALL)
             .build();
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.notify(notifId++, n);
+        getSystemService(NotificationManager.class).notify(notifId++, n);
+    }
+
+    private String idleText(long sec) {
+        long d = sec / 86400, h = sec % 86400 / 3600, m = sec % 3600 / 60, s = sec % 60;
+        if (d > 0) return d + "d " + h + "h " + m + "m " + s + "s";
+        if (h > 0) return h + "h " + m + "m " + s + "s";
+        if (m > 0) return m + "m " + s + "s";
+        return s + "s";
     }
 
     private void handle(String raw) {
@@ -210,6 +224,12 @@ public class IrcService extends Service {
             rest = raw.substring(sp + 1);
         }
         String fromNick = prefix.contains("!") ? prefix.substring(0, prefix.indexOf('!')) : prefix;
+        String ident = "", host = "";
+        if (prefix.contains("!") && prefix.contains("@")) {
+            ident = prefix.substring(prefix.indexOf('!') + 1, prefix.indexOf('@'));
+            host = prefix.substring(prefix.indexOf('@') + 1);
+        }
+        String mask = ident.isEmpty() ? "" : " (" + ident + "@" + host + ")";
         String[] parts = rest.split(" ", 3);
         String cmd = parts[0];
         String arg = parts.length > 1 ? parts[1] : "";
@@ -245,9 +265,9 @@ public class IrcService extends Service {
                 }
                 addLine(new Line(target, fromNick, text, type));
                 if (!fromNick.equalsIgnoreCase(myNick)) {
-                    if (!isChan) notifyMsg(fromNick, text);
+                    if (!isChan) notifyMsg(fromNick, stripCodes(text));
                     else if (text.toLowerCase().contains(myNick.toLowerCase()))
-                        notifyMsg(fromNick + " in " + arg, text);
+                        notifyMsg(fromNick + " in " + arg, stripCodes(text));
                 }
                 break;
             }
@@ -264,21 +284,36 @@ public class IrcService extends Service {
                 Map<String, String> m = users.get(ch);
                 if (m == null) { m = new HashMap<>(); users.put(ch, m); }
                 if (!m.containsKey(fromNick)) m.put(fromNick, "");
-                addLine(new Line(ch, fromNick, "joined " + ch, "join"));
+                addLine(new Line(ch, fromNick, mask + " has joined " + ch, "join"));
+                if (fromNick.equalsIgnoreCase(myNick)) {
+                    sendRaw("MODE " + ch);
+                    sendRaw("TOPIC " + ch);
+                }
                 if (listener != null) listener.onUsers(ch);
                 break;
             }
             case "PART": {
                 Map<String, String> m = users.get(arg);
                 if (m != null) m.remove(fromNick);
-                addLine(new Line(arg, fromNick, "left " + arg, "part"));
+                addLine(new Line(arg, fromNick,
+                    mask + " has left " + arg + (trail.isEmpty() ? "" : " [" + trail + "]"), "part"));
+                if (listener != null) listener.onUsers(arg);
+                break;
+            }
+            case "KICK": {
+                String kicked = all.length > 2 ? all[2] : "";
+                Map<String, String> m = users.get(arg);
+                if (m != null) m.remove(kicked);
+                addLine(new Line(arg, fromNick,
+                    "kicked " + kicked + (trail.isEmpty() ? "" : " [" + trail + "]"), "part"));
                 if (listener != null) listener.onUsers(arg);
                 break;
             }
             case "QUIT":
                 for (Map.Entry<String, Map<String, String>> e : users.entrySet()) {
                     if (e.getValue().remove(fromNick) != null) {
-                        addLine(new Line(e.getKey(), fromNick, "quit (" + trail + ")", "quit"));
+                        addLine(new Line(e.getKey(), fromNick,
+                            mask + " has quit" + (trail.isEmpty() ? "" : " [" + trail + "]"), "quit"));
                         if (listener != null) listener.onUsers(e.getKey());
                     }
                 }
@@ -293,13 +328,31 @@ public class IrcService extends Service {
                     addLine(new Line(ch, fromNick, "is now known as " + trail, "nick"));
                 break;
             case "TOPIC":
-                topics.put(arg, trail);
-                if (listener != null) listener.onTopic(arg, trail);
+                topics.put(arg, stripCodes(trail));
+                addLine(new Line(arg, fromNick, "changed topic to: " + stripCodes(trail), "mode"));
+                if (listener != null) listener.onTopic(arg, stripCodes(trail));
+                break;
+            case "331":
+                if (all.length > 2) topics.put(all[2], "");
                 break;
             case "332":
                 if (all.length > 2) {
-                    topics.put(all[2], trail);
-                    if (listener != null) listener.onTopic(all[2], trail);
+                    topics.put(all[2], stripCodes(trail));
+                    if (listener != null) listener.onTopic(all[2], stripCodes(trail));
+                }
+                break;
+            case "333":
+                if (all.length > 4)
+                    addLine(new Line(all[2], all[3], "set the topic on " +
+                        new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+                            .format(new Date(Long.parseLong(all[4]) * 1000)), "mode"));
+                break;
+            case "324":
+                if (all.length > 3) {
+                    StringBuilder modes = new StringBuilder(all[3]);
+                    for (int i = 4; i < all.length; i++) modes.append(" ").append(all[i]);
+                    chanModes.put(all[2], modes.toString());
+                    if (listener != null) listener.onTopic(all[2], topics.getOrDefault(all[2], ""));
                 }
                 break;
             case "353": {
@@ -317,20 +370,80 @@ public class IrcService extends Service {
                 if (listener != null) listener.onUsers(ch);
                 break;
             }
-            case "MODE":
-                if (arg.startsWith("#")) sendRaw("NAMES " + arg);
+            case "MODE": {
+                String modes = rest.substring(cmd.length() + 1 + arg.length()).trim();
+                if (modes.startsWith(":")) modes = modes.substring(1);
+                if (arg.startsWith("#")) {
+                    addLine(new Line(arg, fromNick, "sets mode " + modes, "mode"));
+                    sendRaw("NAMES " + arg);
+                    sendRaw("MODE " + arg);
+                } else {
+                    addLine(new Line(STATUS, fromNick, "sets mode " + modes + " on " + arg, "mode"));
+                }
                 break;
-            case "311": case "312": case "313": case "317": case "319": case "330": case "378":
+            }
+            case "301":
                 if (all.length > 2) whoisNick = all[2];
-                whoisBuf.append(trail.isEmpty() ? rest : trail).append("\n");
+                whoisBuf.append(whoisNick).append(" is away: ").append(trail).append("\n");
                 break;
-            case "318":
-                if (listener != null) listener.onWhois(whoisNick, whoisBuf.toString());
+            case "311":
+                if (all.length > 5) {
+                    whoisNick = all[2];
+                    whoisBuf.append(all[2]).append(" is ").append(all[3]).append("@")
+                        .append(all[4]).append(" (").append(trail).append(")\n");
+                }
+                break;
+            case "312":
+                if (all.length > 3)
+                    whoisBuf.append(whoisNick).append(" using ").append(all[3])
+                        .append(" (").append(trail).append(")\n");
+                break;
+            case "313":
+                whoisBuf.append(whoisNick).append(" ").append(trail).append("\n");
+                break;
+            case "317":
+                if (all.length > 4) {
+                    whoisBuf.append(whoisNick).append(" has been idle ")
+                        .append(idleText(Long.parseLong(all[3]))).append("\n");
+                    whoisBuf.append(whoisNick).append(" signed on ")
+                        .append(new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
+                            .format(new Date(Long.parseLong(all[4]) * 1000))).append("\n");
+                }
+                break;
+            case "319":
+                whoisBuf.append(whoisNick).append(" on ").append(trail).append("\n");
+                break;
+            case "330":
+                if (all.length > 3)
+                    whoisBuf.append(whoisNick).append(" is logged in as ")
+                        .append(all[3]).append("\n");
+                break;
+            case "307":
+                whoisBuf.append(whoisNick).append(" ").append(trail).append("\n");
+                break;
+            case "338":
+                if (all.length > 3)
+                    whoisBuf.append(whoisNick).append(" actual host: ")
+                        .append(all[3]).append("\n");
+                break;
+            case "378":
+                whoisBuf.append(whoisNick).append(" ").append(trail).append("\n");
+                break;
+            case "671":
+                whoisBuf.append(whoisNick).append(" ").append(trail).append("\n");
+                break;
+            case "318": {
+                String info = whoisBuf.toString();
+                if (listener != null) listener.onWhois(whoisNick,
+                    whoisNick + " is online\n" + info + "End of /WHOIS list.");
                 whoisBuf.setLength(0);
                 break;
+            }
             case "401":
                 if (listener != null)
-                    listener.onWhois(all.length > 2 ? all[2] : "", "No such nick");
+                    listener.onWhois(all.length > 2 ? all[2] : "",
+                        (all.length > 2 ? all[2] : "") + " is offline / no such nick");
+                whoisBuf.setLength(0);
                 break;
         }
     }
