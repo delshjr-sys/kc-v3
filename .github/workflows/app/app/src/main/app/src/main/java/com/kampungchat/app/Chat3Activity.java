@@ -580,7 +580,14 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                 appendColored(sb, time, 0xFF7A8494);
                 String s = (l.nick == null || l.nick.isEmpty()
                     ? body : l.nick + " " + body) + "\n";
-                appendColored(sb, s, 0xFFFF5252);
+                boolean ban = false;
+                String[] bw = body.split(" ");
+                if (bw.length > 2 && bw[0].equals("sets")
+                        && bw[1].equals("mode"))
+                    ban = bw[2].contains("b");
+                int modeColor = (l.type.equals("kick") || ban)
+                    ? 0xFFFF5252 : 0xFFF2A81D;
+                appendColored(sb, s, modeColor);
             } else if (l.type.equals("join") || l.type.equals("part")
                     || l.type.equals("quit") || l.type.equals("nick")) {
                 appendColored(sb, time, 0xFF7A8494);
