@@ -89,14 +89,27 @@ public class IrcService extends Service {
         while (wantConnected) {
             try {
                 status("Connecting...");
-                InetAddress addr = null;
+                SSLSocket ssl = null;
+                Exception lastFail = null;
+                int[] ports = {6697, 7000};
+                outer:
                 for (InetAddress a : InetAddress.getAllByName("irc.kampungchat.org")) {
-                    if (a instanceof Inet4Address) { addr = a; break; }
+                    if (!(a instanceof Inet4Address)) continue;
+                    for (int port : ports) {
+                        try {
+                            status("Connecting " + a.getHostAddress() + ":" + port + "...");
+                            SSLSocket s = (SSLSocket) SSLSocketFactory.getDefault().createSocket();
+                            s.connect(new InetSocketAddress(a, port), 8000);
+                            s.startHandshake();
+                            ssl = s;
+                            break outer;
+                        } catch (Exception e) {
+                            lastFail = e;
+                        }
+                    }
                 }
-                if (addr == null) throw new UnknownHostException("No IPv4 address");
-                SSLSocket ssl = (SSLSocket) SSLSocketFactory.getDefault().createSocket();
-                ssl.connect(new InetSocketAddress(addr, 6697), 15000);
-                ssl.startHandshake();
+                if (ssl == null) throw lastFail != null ? lastFail
+                    : new UnknownHostException("No IPv4 address");
                 socket = ssl;
                 socket.setSoTimeout(0);
                 delay = 3;
