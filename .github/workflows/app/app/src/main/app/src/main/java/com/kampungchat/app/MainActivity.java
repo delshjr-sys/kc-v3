@@ -209,12 +209,7 @@ public class MainActivity extends Activity {
         c3d.setPadding(0, dp(8), 0, 0); c3.addView(c3d);
         c3.setOnClickListener(v -> startActivity(new Intent(this, Chat3Activity.class)));
         chatChooser.addView(c3);
-
-        LinearLayout first = card();
-        first.addView(text("Joining for the first time?", 17, Color.WHITE, true));
-        TextView fd = text("Enter a nickname in the room to join. Keep personal details out of public chat.", 14, GREY, false);
-        fd.setPadding(0, dp(8), 0, 0); first.addView(fd);
-        chatChooser.addView(first);
+        
         sv.addView(chatChooser);
         f.addView(sv);
 
