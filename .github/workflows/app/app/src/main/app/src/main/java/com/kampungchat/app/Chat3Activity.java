@@ -182,47 +182,38 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFF000000);
         root.setPadding(dp(20), 0, dp(20), 0);
-
         root.addView(appHeader());
         root.addView(divider());
-
         TextView back = tv("\u2190  ROOMS", 17, 0xFFF5A623, true);
         back.setPadding(0, dp(12), dp(40), dp(6));
         back.setOnClickListener(v -> finish());
         root.addView(back);
         root.addView(spacer(0.5f));
-
         TextView stay = tv("CONNECTING TO", 14, 0xFFF5A623, true);
         stay.setGravity(Gravity.CENTER);
         stay.setLetterSpacing(0.12f);
         root.addView(stay);
-
         TextView title = tv("CHATROOM 3", 38, 0xFFFFFFFF, true);
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, dp(6), 0, dp(22));
         root.addView(title);
-
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(20), dp(20), dp(20), dp(20));
         card.setBackground(rounded(0xFF111111, 20, 0xFF2A2A2A));
-
         card.addView(label("Nickname", 0));
         EditText nickEt = field("Enter your nick", sp.getString("nick", ""));
         card.addView(nickEt);
-
         card.addView(label("Channel", 18));
         EditText chanEt = field("#kampung",
             sp.getString("channel", "#kampung"));
         card.addView(chanEt);
-
         card.addView(label("NickServ password (optional)", 18));
         EditText passEt = field("Leave empty if not registered",
             sp.getString("pass", ""));
         passEt.setInputType(InputType.TYPE_CLASS_TEXT
             | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         card.addView(passEt);
-
         Button connect = new Button(this);
         connect.setText("CONNECT");
         connect.setTextColor(0xFF000000);
@@ -268,7 +259,6 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         });
         card.addView(connect);
         root.addView(card);
-
         root.addView(spacer(1f));
         root.addView(divider());
         root.addView(footer());
@@ -302,26 +292,32 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFF000000);
         root.setPadding(dp(16), 0, dp(16), 0);
-
         root.addView(appHeader());
         root.addView(divider());
-
+        TextView back = tv("\u2190  ROOMS", 17, 0xFFF5A623, true);
+        back.setPadding(0, dp(12), dp(40), dp(10));
+        back.setOnClickListener(v -> {
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.putExtra("tab", 1);
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(intent);
+            finish();
+        });
+        root.addView(back);
         FrameLayout chatFrame = new FrameLayout(this);
         chatFrame.setLayoutParams(new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-
         LinearLayout chatCol = new LinearLayout(this);
         chatCol.setOrientation(LinearLayout.VERTICAL);
         chatCol.setLayoutParams(new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT));
-
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackgroundColor(0xFF23272F);
         header.setPadding(dp(12), dp(10), dp(8), dp(10));
-
         FrameLayout buffersWrap = new FrameLayout(this);
         Button buffersBtn = new Button(this);
         buffersBtn.setText("\u2630");
@@ -337,7 +333,6 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         mentionDot.setVisibility(View.GONE);
         buffersWrap.addView(mentionDot);
         header.addView(buffersWrap);
-
         LinearLayout titleBox = new LinearLayout(this);
         titleBox.setOrientation(LinearLayout.VERTICAL);
         titleBox.setLayoutParams(new LinearLayout.LayoutParams(0,
@@ -349,19 +344,16 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         titleBox.addView(titleTv); titleBox.addView(topicTv);
         titleBox.setOnClickListener(v -> showTopic());
         header.addView(titleBox);
-
         Button usersBtn = new Button(this);
         usersBtn.setText("\uD83D\uDC65");
         usersBtn.setBackgroundColor(Color.TRANSPARENT);
         usersBtn.setOnClickListener(v -> toggleUsers());
         header.addView(usersBtn);
         chatCol.addView(header);
-
         statusTv = tv(IrcService.connected ? "" : "Connecting...",
             12, 0xFFFFB74D, false);
         statusTv.setPadding(dp(14), dp(4), dp(14), dp(4));
         chatCol.addView(statusTv);
-
         selectBar = new LinearLayout(this);
         selectBar.setOrientation(LinearLayout.HORIZONTAL);
         selectBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -385,7 +377,6 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         cancelBtn.setOnClickListener(v -> clearSelection());
         selectBar.addView(cancelBtn);
         chatCol.addView(selectBar);
-
         scroll = new ScrollView(this);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -426,7 +417,6 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                     - (scroll.getHeight() + y) < dp(80);
         });
         chatCol.addView(scroll);
-
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -453,7 +443,6 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         inputRow.addView(sendBtn);
         chatCol.addView(inputRow);
         chatFrame.addView(chatCol);
-
         bufferPanel = sidePanel(true);
         ScrollView bs = new ScrollView(this);
         bufferBox = new LinearLayout(this);
@@ -462,7 +451,6 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         bs.addView(bufferBox);
         bufferPanel.addView(bs);
         chatFrame.addView(bufferPanel);
-
         userPanel = sidePanel(false);
         ScrollView us = new ScrollView(this);
         userBox = new LinearLayout(this);
@@ -471,7 +459,6 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         us.addView(userBox);
         userPanel.addView(us);
         chatFrame.addView(userPanel);
-
         root.addView(chatFrame);
         root.addView(divider());
         root.addView(footer());
@@ -788,49 +775,80 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                 ? View.GONE : View.VISIBLE);
     }
 
+    private void bufferHeader(String s) {
+        TextView head = tv(s, 12, 0xFFF2A81D, true);
+        head.setLetterSpacing(0.12f);
+        head.setPadding(dp(10), dp(16), dp(10), dp(6));
+        bufferBox.addView(head);
+    }
+
+    private void addBufferRow(String name) {
+        boolean active = name.equals(current);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        if (active) row.setBackground(rounded(0xFF111111, 10, 0));
+        TextView t = tv(name, 16,
+            active ? 0xFFF2A81D : 0xFFE8ECF1, active);
+        t.setPadding(dp(10), dp(12), dp(4), dp(12));
+        t.setLayoutParams(new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        t.setOnClickListener(v -> switchTo(name));
+        row.addView(t);
+        if (mentionBuffers.contains(name)) {
+            TextView dot = tv("\u25CF", 11, 0xFFFF3B30, true);
+            dot.setPadding(dp(2), 0, dp(2), 0);
+            row.addView(dot);
+        }
+        TextView x = tv("\u00D7", 20, 0xFF9AA3B2, false);
+        x.setGravity(Gravity.CENTER);
+        x.setPadding(dp(10), dp(8), dp(10), dp(8));
+        x.setOnClickListener(v -> closeBuffer(name));
+        row.addView(x);
+        bufferBox.addView(row);
+    }
+
+    private boolean isService(String name) {
+        String n = name.toLowerCase();
+        return name.startsWith("*")
+            || n.endsWith("serv")
+            || n.equals("global")
+            || n.equals("kampungchat");
+    }
+
     private void rebuildBuffers() {
         if (bufferBox == null) return;
         bufferBox.removeAllViews();
         TextView head = tv("Chats", 18, 0xFFFFFFFF, true);
-        head.setPadding(0, 0, 0, dp(10));
+        head.setPadding(0, 0, 0, dp(6));
         bufferBox.addView(head);
-
         List<String> names = new ArrayList<>();
         names.add("#kampung");
         synchronized (IrcService.buffers) {
             for (String k : IrcService.buffers.keySet())
                 if (!names.contains(k)) names.add(k);
         }
+        List<String> channels = new ArrayList<>();
+        List<String> services = new ArrayList<>();
+        List<String> chats = new ArrayList<>();
         for (String name : names) {
-            boolean active = name.equals(current);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            if (active) row.setBackground(rounded(0xFF111111, 10, 0));
-
-            TextView t = tv(name, 16,
-                active ? 0xFFF2A81D : 0xFFE8ECF1, active);
-            t.setPadding(dp(10), dp(12), dp(4), dp(12));
-            t.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            t.setOnClickListener(v -> switchTo(name));
-            row.addView(t);
-
-            if (mentionBuffers.contains(name)) {
-                TextView dot = tv("\u25CF", 11, 0xFFFF3B30, true);
-                dot.setPadding(dp(2), 0, dp(2), 0);
-                row.addView(dot);
-            }
-
-            TextView x = tv("\u00D7", 20, 0xFF9AA3B2, false);
-            x.setGravity(Gravity.CENTER);
-            x.setPadding(dp(10), dp(8), dp(10), dp(8));
-            x.setOnClickListener(v -> closeBuffer(name));
-            row.addView(x);
-
-            bufferBox.addView(row);
+            if (name.startsWith("#")) channels.add(name);
+            else if (name.equals("*status")) services.add(name);
+            else if (isService(name)) { /* service masuk status */ }
+            else chats.add(name);
         }
-
+        if (!channels.isEmpty()) {
+            bufferHeader("CHANNELS");
+            for (String name : channels) addBufferRow(name);
+        }
+        if (!services.isEmpty()) {
+            bufferHeader("SERVICE");
+            for (String name : services) addBufferRow(name);
+        }
+        if (!chats.isEmpty()) {
+            bufferHeader("CHATS");
+            for (String name : chats) addBufferRow(name);
+        }
         TextView disc = tv("Disconnect", 16, 0xFFE57373, false);
         disc.setPadding(dp(10), dp(18), dp(10), dp(12));
         disc.setOnClickListener(v -> {
@@ -911,9 +929,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             .setItems(items.toArray(new String[0]), (d, which) -> {
                 if (IrcService.instance == null) return;
                 switch (items.get(which)) {
-                    case "PM":
-                        switchTo(nick);
-                        break;
+                    case "PM": switchTo(nick); break;
                     case "Whois":
                         whoisAsInfo = false;
                         IrcService.instance.sendRaw("WHOIS " + nick);
