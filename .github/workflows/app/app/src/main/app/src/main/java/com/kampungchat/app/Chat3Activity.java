@@ -17,7 +17,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     private ScrollView scroll;
     private TextView chatTv, titleTv, topicTv, statusTv, mentionDot;
     private EditText input;
-    private LinearLayout userBox, bufferBox;
+    private LinearLayout userBox, bufferBox, selectBar;
+    private TextView selectTv;
     private FrameLayout userPanel, bufferPanel;
     private String current = "#kampung";
     private String myNick = "";
@@ -26,6 +27,10 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<String, String> hostmasks = new HashMap<>();
     private final Set<String> mentionBuffers = new HashSet<>();
+    private final List<int[]> lineRanges = new ArrayList<>();
+    private final List<String> lineCopies = new ArrayList<>();
+    private final Set<Integer> selectedLines = new HashSet<>();
+    private float touchX, touchY, downX, downY;
     private final int[] palette = {0xFF4FC3F7,0xFF81C784,0xFFFFB74D,0xFFE57373,
         0xFFBA68C8,0xFF4DB6AC,0xFFFFF176,0xFFF06292,0xFF90A4AE,0xFFAED581};
 
@@ -281,9 +286,11 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         FrameLayout panel = new FrameLayout(this);
         panel.setBackgroundColor(0xFF23272F);
         panel.setElevation(dp(8));
-        panel.setLayoutParams(new FrameLayout.LayoutParams(dp(240),
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            left ? Gravity.START : Gravity.END));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+            dp(190), ViewGroup.LayoutParams.MATCH_PARENT,
+            left ? Gravity.START : Gravity.END);
+        lp.topMargin = dp(68);
+        panel.setLayoutParams(lp);
         panel.setVisibility(View.GONE);
         return panel;
     }
@@ -355,6 +362,30 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         statusTv.setPadding(dp(14), dp(4), dp(14), dp(4));
         chatCol.addView(statusTv);
 
+        selectBar = new LinearLayout(this);
+        selectBar.setOrientation(LinearLayout.HORIZONTAL);
+        selectBar.setGravity(Gravity.CENTER_VERTICAL);
+        selectBar.setBackgroundColor(0xFF2E5A88);
+        selectBar.setPadding(dp(14), dp(6), dp(6), dp(6));
+        selectBar.setVisibility(View.GONE);
+        selectTv = tv("1 selected", 15, 0xFFFFFFFF, false);
+        selectTv.setLayoutParams(new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        selectBar.addView(selectTv);
+        Button copyBtn = new Button(this);
+        copyBtn.setText("Copy");
+        copyBtn.setTextColor(0xFFFFFFFF);
+        copyBtn.setBackgroundColor(Color.TRANSPARENT);
+        copyBtn.setOnClickListener(v -> copySelected());
+        selectBar.addView(copyBtn);
+        Button cancelBtn = new Button(this);
+        cancelBtn.setText("Cancel");
+        cancelBtn.setTextColor(0xFFFFFFFF);
+        cancelBtn.setBackgroundColor(Color.TRANSPARENT);
+        cancelBtn.setOnClickListener(v -> clearSelection());
+        selectBar.addView(cancelBtn);
+        chatCol.addView(selectBar);
+
         scroll = new ScrollView(this);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -366,38 +397,27 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         chatTv.setLayoutParams(new ScrollView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
-        chatTv.setTextIsSelectable(true);
-        chatTv.setCustomSelectionActionModeCallback(
-            new ActionMode.Callback() {
-                public boolean onCreateActionMode(ActionMode mode,
-                        Menu menu) { return true; }
-                public boolean onPrepareActionMode(ActionMode mode,
-                        Menu menu) { return false; }
-                public void onDestroyActionMode(ActionMode mode) { }
-                public boolean onActionItemClicked(ActionMode mode,
-                        MenuItem item) {
-                    if (item.getItemId() == android.R.id.copy) {
-                        int s = chatTv.getSelectionStart();
-                        int e = chatTv.getSelectionEnd();
-                        if (s > e) { int t = s; s = e; e = t; }
-                        if (s >= 0 && e > s) {
-                            String sel = chatTv.getText()
-                                .subSequence(s, e).toString();
-                            sel = sel.replaceAll(
-                                "(?m)^\\[(\\d{2}:\\d{2}:\\d{2})\\]",
-                                "$1");
-                            android.content.ClipboardManager cm =
-                                (android.content.ClipboardManager)
-                                getSystemService(CLIPBOARD_SERVICE);
-                            cm.setPrimaryClip(ClipData.newPlainText(
-                                "chat", sel));
-                        }
-                        mode.finish();
-                        return true;
-                    }
-                    return false;
-                }
-            });
+        chatTv.setTextIsSelectable(false);
+        chatTv.setOnTouchListener((v, e) -> {
+            touchX = e.getX(); touchY = e.getY();
+            if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                downX = e.getX(); downY = e.getY();
+            }
+            if (e.getAction() == MotionEvent.ACTION_UP
+                    && !selectedLines.isEmpty()
+                    && Math.abs(e.getX() - downX) < dp(10)
+                    && Math.abs(e.getY() - downY) < dp(10)) {
+                int idx = lineAt(e.getX(), e.getY());
+                if (idx >= 0) { toggleSelect(idx); return true; }
+            }
+            return false;
+        });
+        chatTv.setOnLongClickListener(v -> {
+            int idx = lineAt(touchX, touchY);
+            if (idx < 0) return false;
+            toggleSelect(idx);
+            return true;
+        });
         scroll.addView(chatTv);
         scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
             View child = scroll.getChildAt(0);
@@ -541,13 +561,27 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         SimpleDateFormat fmt = new SimpleDateFormat(
             "HH:mm:ss", Locale.getDefault());
         String prevNick = null;
+        lineRanges.clear();
+        lineCopies.clear();
+        int lineIndex = 0;
         for (IrcService.Line l : list) {
+            int lineStart = sb.length();
             String time = "[" + fmt.format(new Date(l.time)) + "] ";
             String body = strip(l.text);
             boolean mention = l.nick != null
                 && !l.nick.equalsIgnoreCase(myNick)
                 && mentionsMe(body);
-            if (l.type.equals("join") || l.type.equals("part")
+            boolean kickMode = l.type.equals("kick")
+                || l.type.equals("mode")
+                || ((l.nick == null || l.nick.isEmpty())
+                    && (body.contains(" kicked ")
+                        || body.contains(" sets mode ")));
+            if (kickMode) {
+                appendColored(sb, time, 0xFF7A8494);
+                String s = (l.nick == null || l.nick.isEmpty()
+                    ? body : l.nick + " " + body) + "\n";
+                appendColored(sb, s, 0xFFFF5252);
+            } else if (l.type.equals("join") || l.type.equals("part")
                     || l.type.equals("quit") || l.type.equals("nick")) {
                 appendColored(sb, time, 0xFF7A8494);
                 int c = l.type.equals("join")
@@ -584,10 +618,70 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                 }
             }
             prevNick = l.nick;
+            lineRanges.add(new int[]{lineStart, sb.length()});
+            if (l.nick == null || l.nick.isEmpty())
+                lineCopies.add(time + body);
+            else if (l.type.equals("action"))
+                lineCopies.add(time + "* " + l.nick + " " + body);
+            else if (l.type.equals("join") || l.type.equals("part")
+                    || l.type.equals("quit") || l.type.equals("nick")
+                    || l.type.equals("kick") || l.type.equals("mode"))
+                lineCopies.add(time + l.nick + " " + body);
+            else
+                lineCopies.add(time + "<" + l.nick + "> " + body);
+            if (selectedLines.contains(lineIndex))
+                sb.setSpan(new BackgroundColorSpan(0xFF2E5A88),
+                    lineStart, sb.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            lineIndex++;
         }
         chatTv.setText(sb);
         if (stickBottom)
             scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private int lineAt(float x, float y) {
+        if (chatTv.getLayout() == null) return -1;
+        int offset = chatTv.getOffsetForPosition(x, y);
+        for (int i = 0; i < lineRanges.size(); i++)
+            if (offset >= lineRanges.get(i)[0]
+                    && offset < lineRanges.get(i)[1]) return i;
+        return -1;
+    }
+
+    private void toggleSelect(int idx) {
+        if (selectedLines.contains(idx)) selectedLines.remove(idx);
+        else selectedLines.add(idx);
+        updateSelectBar();
+        rebuild();
+    }
+
+    private void updateSelectBar() {
+        if (selectBar == null) return;
+        selectBar.setVisibility(selectedLines.isEmpty()
+            ? View.GONE : View.VISIBLE);
+        selectTv.setText(selectedLines.size() + " selected");
+    }
+
+    private void clearSelection() {
+        selectedLines.clear();
+        updateSelectBar();
+        rebuild();
+    }
+
+    private void copySelected() {
+        List<Integer> idx = new ArrayList<>(selectedLines);
+        Collections.sort(idx);
+        List<String> out = new ArrayList<>();
+        for (int i : idx)
+            if (i < lineCopies.size()) out.add(lineCopies.get(i));
+        android.content.ClipboardManager cm =
+            (android.content.ClipboardManager)
+            getSystemService(CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText("chat",
+            TextUtils.join("\n", out)));
+        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+        clearSelection();
     }
 
     private void refreshHeader() {
@@ -626,6 +720,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         updateMentionDot();
         bufferPanel.setVisibility(View.GONE);
         userPanel.setVisibility(View.GONE);
+        selectedLines.clear();
+        updateSelectBar();
         stickBottom = true;
         refreshHeader(); rebuild(); rebuildUsers(); rebuildBuffers();
     }
@@ -651,6 +747,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             current = next != null ? next : "#kampung";
             mentionBuffers.remove(current);
             updateMentionDot();
+            selectedLines.clear();
+            updateSelectBar();
             stickBottom = true;
             refreshHeader(); rebuild(); rebuildUsers();
         }
@@ -796,6 +894,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             "PM", "Whois", "Copy hostmask",
             isIgnored ? "Unignore" : "Ignore"));
         if (hasAccess() && current.startsWith("#")) {
+            items.add("Voice (+)");
+            items.add("Devoice (-)");
             items.add("Kick");
             items.add("Ban");
             items.add("Kick + Ban");
@@ -833,6 +933,14 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                         IrcService.ignored.remove(nick.toLowerCase());
                         Toast.makeText(this, nick + " unignored",
                             Toast.LENGTH_SHORT).show();
+                        break;
+                    case "Voice (+)":
+                        IrcService.instance.sendRaw(
+                            "MODE " + current + " +v " + nick);
+                        break;
+                    case "Devoice (-)":
+                        IrcService.instance.sendRaw(
+                            "MODE " + current + " -v " + nick);
                         break;
                     case "Kick":
                         IrcService.instance.sendRaw(
