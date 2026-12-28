@@ -2,482 +2,1075 @@ package com.kampungchat.app;
 
 import android.app.*;
 import android.content.*;
-import android.content.pm.ServiceInfo;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
 import android.os.*;
-import java.io.*;
-import java.net.*;
+import android.text.*;
+import android.text.style.*;
+import android.view.*;
+import android.widget.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
-import java.util.concurrent.*;
-import javax.net.ssl.*;
+import java.util.regex.*;
 
-public class IrcService extends Service {
-    public static class Line {
-        public String target, nick, text, type;
-        public long time;
-        Line(String t, String n, String x, String ty) {
-            target = t; nick = n; text = x; type = ty; time = System.currentTimeMillis();
+public class Chat3Activity extends Activity implements IrcService.Listener {
+    private ScrollView scroll;
+    private TextView chatTv, titleTv, topicTv, statusTv, mentionDot;
+    private EditText input;
+    private LinearLayout userBox, bufferBox, selectBar;
+    private TextView selectTv;
+    private FrameLayout userPanel, bufferPanel;
+    private String current = "#kampung";
+    private String myNick = "";
+    private boolean whoisAsInfo = false;
+    private boolean stickBottom = true;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Map<String, String> hostmasks = new HashMap<>();
+    private final Set<String> mentionBuffers = new HashSet<>();
+    private final List<int[]> lineRanges = new ArrayList<>();
+    private final List<String> lineCopies = new ArrayList<>();
+    private final Set<Integer> selectedLines = new HashSet<>();
+    private float touchX, touchY, downX, downY;
+    private final int[] palette = {0xFF4FC3F7,0xFF81C784,0xFFFFB74D,0xFFE57373,
+        0xFFBA68C8,0xFF4DB6AC,0xFFFFF176,0xFFF06292,0xFF90A4AE,0xFFAED581};
+
+    private int dp(int v) {
+        return (int)(v * getResources().getDisplayMetrics().density);
+    }
+    private int nickColor(String n) {
+        return palette[Math.abs(n.toLowerCase().hashCode()) % palette.length];
+    }
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        SharedPreferences sp = getSharedPreferences("chat3", MODE_PRIVATE);
+        myNick = sp.getString("nick", "");
+        current = sp.getString("channel", "#kampung");
+        if (IrcService.connected) showChat();
+        else showConnect();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (IrcService.instance != null)
+            IrcService.instance.setListener(this);
+    }
+
+    private TextView tv(String s, float size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(size); t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private View appHeader() {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(0, dp(14), 0, dp(12));
+        ImageView logo = new ImageView(this);
+        int logoId = getResources().getIdentifier(
+            "logo", "drawable", getPackageName());
+        if (logoId != 0) logo.setImageResource(logoId);
+        logo.setAdjustViewBounds(true);
+        GradientDrawable chip = new GradientDrawable();
+        chip.setColor(Color.WHITE); chip.setCornerRadius(dp(12));
+        logo.setBackground(chip);
+        logo.setPadding(dp(6), dp(4), dp(6), dp(4));
+        header.addView(logo,
+            new LinearLayout.LayoutParams(dp(110), dp(52)));
+        LinearLayout ht = new LinearLayout(this);
+        ht.setOrientation(LinearLayout.VERTICAL);
+        ht.setPadding(dp(12), 0, 0, 0);
+        ht.addView(tv("KampungChat", 20, 0xFFFFFFFF, true));
+        ht.addView(tv("\u2022 Malaysian Online Community \u2022",
+            13, 0xFFBDBDBD, false));
+        header.addView(ht);
+        return header;
+    }
+
+    private View divider() {
+        View v = new View(this);
+        v.setBackgroundColor(0xFF2A2A2A);
+        v.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        return v;
+    }
+
+    private TextView footer() {
+        TextView f = tv(MainActivity.FOOTER, 11, 0xFFBDBDBD, false);
+        f.setGravity(Gravity.CENTER);
+        f.setPadding(dp(8), dp(8), dp(8), dp(8));
+        return f;
+    }
+
+    private View bottomNav() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(0xFF000000);
+        String[] labels = {"\u2302\nHOME", "\uD83D\uDCAC\nCHAT",
+            "\uD83D\uDCFB\nRADIO", "\uD83D\uDCDD\nREGISTER"};
+        int[] tabs = {0, 1, 2, 3};
+        for (int i = 0; i < 4; i++) {
+            final int tab = tabs[i];
+            Button b = new Button(this);
+            b.setText(labels[i]);
+            b.setTextSize(11);
+            b.setTextColor(tab == 1 ? 0xFFF2A81D : 0xFFFFFFFF);
+            b.setBackgroundColor(Color.TRANSPARENT);
+            b.setOnClickListener(v -> {
+                if (tab == 1) return;
+                Intent intent = new Intent(this, MainActivity.class);
+                intent.putExtra("tab", tab);
+                intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(intent);
+                finish();
+            });
+            bar.addView(b, new LinearLayout.LayoutParams(0, dp(64), 1));
         }
-    }
-    public interface Listener {
-        void onLine(Line l);
-        void onUsers(String channel);
-        void onTopic(String channel, String topic);
-        void onStatus(String s);
-        void onWhois(String nick, String info);
+        return bar;
     }
 
-    public static final String STATUS = "*status";
-    public static IrcService instance;
-    public static final Map<String, List<Line>> buffers = new LinkedHashMap<>();
-    public static final Map<String, Map<String, String>> users = new HashMap<>();
-    public static final Map<String, String> topics = new HashMap<>();
-    public static final Map<String, String> chanModes = new HashMap<>();
-    public static final Map<String, String> masks = new HashMap<>();
-    public static final Set<String> ignored = new HashSet<>();
-    public static String myNick = "";
-    public static boolean connected = false;
+    private GradientDrawable rounded(int color, int radius,
+            int strokeColor) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(color);
+        gd.setCornerRadius(dp(radius));
+        if (strokeColor != 0) gd.setStroke(dp(1), strokeColor);
+        return gd;
+    }
 
-    private Listener listener;
-    private Socket socket;
-    private BufferedWriter out;
-    private String nick, pass, channel = "#kampung";
-    private boolean wantConnected = false;
-    private final StringBuilder whoisBuf = new StringBuilder();
-    private String whoisNick = "";
-    private boolean whoisAway = false;
-    private final ExecutorService sender = Executors.newSingleThreadExecutor();
-    private int notifId = 100;
+    private EditText field(String hint, String value) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setHintTextColor(0xFF5A6270);
+        e.setText(value);
+        e.setTextColor(0xFFFFFFFF);
+        e.setTextSize(17);
+        e.setSingleLine(true);
+        e.setPadding(dp(16), dp(14), dp(16), dp(14));
+        e.setBackground(rounded(0xFF000000, 14, 0xFF2A2A2A));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        e.setLayoutParams(lp);
+        return e;
+    }
 
-    public void setListener(Listener l) { listener = l; }
+    private TextView label(String s, int topMargin) {
+        TextView t = tv(s, 14, 0xFFB8BDC7, true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(topMargin);
+        t.setLayoutParams(lp);
+        return t;
+    }
 
-    public static String stripCodes(String s) {
+    private View spacer(float weight) {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, weight));
+        return v;
+    }
+
+    private void showConnect() {
+        SharedPreferences sp = getSharedPreferences("chat3", MODE_PRIVATE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFF000000);
+        root.setPadding(dp(20), 0, dp(20), 0);
+
+        root.addView(appHeader());
+        root.addView(divider());
+
+        TextView back = tv("\u2190  ROOMS", 17, 0xFFF5A623, true);
+        back.setPadding(0, dp(12), dp(40), dp(6));
+        back.setOnClickListener(v -> finish());
+        root.addView(back);
+        root.addView(spacer(0.5f));
+
+        TextView stay = tv("CONNECTING TO", 14, 0xFFF5A623, true);
+        stay.setGravity(Gravity.CENTER);
+        stay.setLetterSpacing(0.12f);
+        root.addView(stay);
+
+        TextView title = tv("CHATROOM 3", 38, 0xFFFFFFFF, true);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, dp(6), 0, dp(22));
+        root.addView(title);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(20), dp(20), dp(20));
+        card.setBackground(rounded(0xFF111111, 20, 0xFF2A2A2A));
+
+        card.addView(label("Nickname", 0));
+        EditText nickEt = field("Enter your nick", sp.getString("nick", ""));
+        card.addView(nickEt);
+
+        card.addView(label("Channel", 18));
+        EditText chanEt = field("#kampung",
+            sp.getString("channel", "#kampung"));
+        card.addView(chanEt);
+
+        card.addView(label("NickServ password (optional)", 18));
+        EditText passEt = field("Leave empty if not registered",
+            sp.getString("pass", ""));
+        passEt.setInputType(InputType.TYPE_CLASS_TEXT
+            | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        card.addView(passEt);
+
+        Button connect = new Button(this);
+        connect.setText("CONNECT");
+        connect.setTextColor(0xFF000000);
+        connect.setTextSize(16);
+        connect.setTypeface(Typeface.DEFAULT_BOLD);
+        connect.setBackground(rounded(0xFFF5A623, 14, 0));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        lp.topMargin = dp(24);
+        connect.setLayoutParams(lp);
+        connect.setOnClickListener(v -> {
+            String nick = nickEt.getText().toString().trim()
+                .replace(" ", "_");
+            if (nick.isEmpty()) {
+                Toast.makeText(this, "Please enter your nick",
+                    Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String chan = chanEt.getText().toString().trim();
+            if (chan.isEmpty()) chan = "#kampung";
+            if (!chan.startsWith("#")) chan = "#" + chan;
+            String pass = passEt.getText().toString();
+            myNick = nick;
+            current = chan;
+            sp.edit().putString("nick", nick)
+                .putString("channel", chan)
+                .putString("pass", pass).apply();
+            Intent i = new Intent(this, IrcService.class);
+            i.putExtra("nick", nick);
+            i.putExtra("pass", pass);
+            i.putExtra("channel", chan);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+            else startService(i);
+            showChat();
+            handler.postDelayed(this::attach, 500);
+            if (!chan.equalsIgnoreCase("#kampung")) {
+                String joinChan = chan;
+                handler.postDelayed(() -> {
+                    if (IrcService.instance != null)
+                        IrcService.instance.sendRaw("JOIN " + joinChan);
+                }, 3500);
+            }
+        });
+        card.addView(connect);
+        root.addView(card);
+
+        root.addView(spacer(1f));
+        root.addView(divider());
+        root.addView(footer());
+        root.addView(bottomNav());
+        setContentView(root);
+    }
+
+    private void attach() {
+        if (IrcService.instance != null)
+            IrcService.instance.setListener(this);
+        else handler.postDelayed(this::attach, 500);
+    }
+
+    private FrameLayout sidePanel(boolean left) {
+        FrameLayout panel = new FrameLayout(this);
+        panel.setBackgroundColor(0xFF23272F);
+        panel.setElevation(dp(8));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+            dp(190), ViewGroup.LayoutParams.MATCH_PARENT,
+            left ? Gravity.START : Gravity.END);
+        lp.topMargin = dp(68);
+        panel.setLayoutParams(lp);
+        panel.setVisibility(View.GONE);
+        return panel;
+    }
+
+    private void showChat() {
+        getWindow().setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFF000000);
+        root.setPadding(dp(16), 0, dp(16), 0);
+
+        root.addView(appHeader());
+        root.addView(divider());
+
+        FrameLayout chatFrame = new FrameLayout(this);
+        chatFrame.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        LinearLayout chatCol = new LinearLayout(this);
+        chatCol.setOrientation(LinearLayout.VERTICAL);
+        chatCol.setLayoutParams(new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackgroundColor(0xFF23272F);
+        header.setPadding(dp(12), dp(10), dp(8), dp(10));
+
+        FrameLayout buffersWrap = new FrameLayout(this);
+        Button buffersBtn = new Button(this);
+        buffersBtn.setText("\u2630");
+        buffersBtn.setTextColor(0xFFFFFFFF);
+        buffersBtn.setBackgroundColor(Color.TRANSPARENT);
+        buffersBtn.setOnClickListener(v -> toggleBuffers());
+        buffersWrap.addView(buffersBtn);
+        mentionDot = tv("\u25CF", 10, 0xFFFF3B30, true);
+        mentionDot.setLayoutParams(new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.END));
+        mentionDot.setVisibility(View.GONE);
+        buffersWrap.addView(mentionDot);
+        header.addView(buffersWrap);
+
+        LinearLayout titleBox = new LinearLayout(this);
+        titleBox.setOrientation(LinearLayout.VERTICAL);
+        titleBox.setLayoutParams(new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        titleTv = tv(current, 18, 0xFFFFFFFF, true);
+        topicTv = tv("", 12, 0xFF9AA3B2, false);
+        topicTv.setSingleLine(true);
+        topicTv.setEllipsize(TextUtils.TruncateAt.END);
+        titleBox.addView(titleTv); titleBox.addView(topicTv);
+        titleBox.setOnClickListener(v -> showTopic());
+        header.addView(titleBox);
+
+        Button usersBtn = new Button(this);
+        usersBtn.setText("\uD83D\uDC65");
+        usersBtn.setBackgroundColor(Color.TRANSPARENT);
+        usersBtn.setOnClickListener(v -> toggleUsers());
+        header.addView(usersBtn);
+        chatCol.addView(header);
+
+        statusTv = tv(IrcService.connected ? "" : "Connecting...",
+            12, 0xFFFFB74D, false);
+        statusTv.setPadding(dp(14), dp(4), dp(14), dp(4));
+        chatCol.addView(statusTv);
+
+        selectBar = new LinearLayout(this);
+        selectBar.setOrientation(LinearLayout.HORIZONTAL);
+        selectBar.setGravity(Gravity.CENTER_VERTICAL);
+        selectBar.setBackgroundColor(0xFF2E5A88);
+        selectBar.setPadding(dp(14), dp(6), dp(6), dp(6));
+        selectBar.setVisibility(View.GONE);
+        selectTv = tv("1 selected", 15, 0xFFFFFFFF, false);
+        selectTv.setLayoutParams(new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        selectBar.addView(selectTv);
+        Button copyBtn = new Button(this);
+        copyBtn.setText("Copy");
+        copyBtn.setTextColor(0xFFFFFFFF);
+        copyBtn.setBackgroundColor(Color.TRANSPARENT);
+        copyBtn.setOnClickListener(v -> copySelected());
+        selectBar.addView(copyBtn);
+        Button cancelBtn = new Button(this);
+        cancelBtn.setText("Cancel");
+        cancelBtn.setTextColor(0xFFFFFFFF);
+        cancelBtn.setBackgroundColor(Color.TRANSPARENT);
+        cancelBtn.setOnClickListener(v -> clearSelection());
+        selectBar.addView(cancelBtn);
+        chatCol.addView(selectBar);
+
+        scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        chatTv = new TextView(this);
+        chatTv.setTextSize(14);
+        chatTv.setTextColor(0xFFE8ECF1);
+        chatTv.setTypeface(Typeface.MONOSPACE);
+        chatTv.setPadding(dp(10), dp(8), dp(10), dp(8));
+        chatTv.setLayoutParams(new ScrollView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
+        chatTv.setTextIsSelectable(false);
+        chatTv.setOnTouchListener((v, e) -> {
+            touchX = e.getX(); touchY = e.getY();
+            if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                downX = e.getX(); downY = e.getY();
+            }
+            if (e.getAction() == MotionEvent.ACTION_UP
+                    && !selectedLines.isEmpty()
+                    && Math.abs(e.getX() - downX) < dp(10)
+                    && Math.abs(e.getY() - downY) < dp(10)) {
+                int idx = lineAt(e.getX(), e.getY());
+                if (idx >= 0) { toggleSelect(idx); return true; }
+            }
+            return false;
+        });
+        chatTv.setOnLongClickListener(v -> {
+            int idx = lineAt(touchX, touchY);
+            if (idx < 0) return false;
+            toggleSelect(idx);
+            return true;
+        });
+        scroll.addView(chatTv);
+        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            View child = scroll.getChildAt(0);
+            if (child != null)
+                stickBottom = child.getBottom()
+                    - (scroll.getHeight() + y) < dp(80);
+        });
+        chatCol.addView(scroll);
+
+        LinearLayout inputRow = new LinearLayout(this);
+        inputRow.setOrientation(LinearLayout.HORIZONTAL);
+        inputRow.setGravity(Gravity.CENTER_VERTICAL);
+        inputRow.setBackgroundColor(0xFF23272F);
+        inputRow.setPadding(dp(10), dp(6), dp(6), dp(6));
+        input = new EditText(this);
+        input.setHint("Message " + current);
+        input.setHintTextColor(0xFF5A6270);
+        input.setTextColor(0xFFFFFFFF);
+        input.setSingleLine(true);
+        input.setImeOptions(
+            android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        input.setLayoutParams(new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            send(); return true;
+        });
+        inputRow.addView(input);
+        Button sendBtn = new Button(this);
+        sendBtn.setText("\u27A4");
+        sendBtn.setTextColor(0xFF4FC3F7);
+        sendBtn.setBackgroundColor(Color.TRANSPARENT);
+        sendBtn.setOnClickListener(v -> send());
+        inputRow.addView(sendBtn);
+        chatCol.addView(inputRow);
+        chatFrame.addView(chatCol);
+
+        bufferPanel = sidePanel(true);
+        ScrollView bs = new ScrollView(this);
+        bufferBox = new LinearLayout(this);
+        bufferBox.setOrientation(LinearLayout.VERTICAL);
+        bufferBox.setPadding(dp(14), dp(14), dp(14), dp(14));
+        bs.addView(bufferBox);
+        bufferPanel.addView(bs);
+        chatFrame.addView(bufferPanel);
+
+        userPanel = sidePanel(false);
+        ScrollView us = new ScrollView(this);
+        userBox = new LinearLayout(this);
+        userBox.setOrientation(LinearLayout.VERTICAL);
+        userBox.setPadding(dp(14), dp(14), dp(14), dp(14));
+        us.addView(userBox);
+        userPanel.addView(us);
+        chatFrame.addView(userPanel);
+
+        root.addView(chatFrame);
+        root.addView(divider());
+        root.addView(footer());
+        root.addView(bottomNav());
+        setContentView(root);
+        mentionBuffers.remove(current);
+        updateMentionDot();
+        updateTopic();
+        stickBottom = true;
+        rebuild();
+        rebuildUsers();
+        rebuildBuffers();
+    }
+
+    private void send() {
+        String text = input.getText().toString().trim();
+        if (text.isEmpty() || IrcService.instance == null) return;
+        input.setText("");
+        if (text.startsWith("/join ")) {
+            String ch = text.substring(6).trim();
+            IrcService.instance.sendRaw("JOIN " + ch);
+            switchTo(ch);
+        } else if (text.startsWith("/part")) {
+            closeBuffer(current);
+        } else if (text.startsWith("/me ")) {
+            IrcService.instance.sendRaw("PRIVMSG " + current
+                + " :\u0001ACTION " + text.substring(4) + "\u0001");
+        } else if (text.startsWith("/nick ")) {
+            IrcService.instance.sendRaw(
+                "NICK " + text.substring(6).trim());
+        } else if (text.startsWith("/whois ")) {
+            whoisAsInfo = false;
+            IrcService.instance.sendRaw(
+                "WHOIS " + text.substring(7).trim());
+        } else if (text.startsWith("/msg ")) {
+            String[] p = text.substring(5).split(" ", 2);
+            if (p.length == 2) IrcService.instance.sendMsg(p[0], p[1]);
+        } else {
+            IrcService.instance.sendMsg(current, text);
+        }
+        stickBottom = true;
+    }
+
+    private String strip(String s) {
         if (s == null) return "";
         return s.replaceAll("\u0003[0-9]{0,2}(,[0-9]{1,2})?", "")
-                .replace("\u0002", "").replace("\u001F", "")
-                .replace("\u000F", "").replace("\u001D", "").replace("\u001E", "");
+            .replace("\u0002", "").replace("\u001F", "")
+            .replace("\u001D", "").replace("\u000F", "");
     }
 
-    @Override public void onCreate() {
-        super.onCreate();
-        instance = this;
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (Build.VERSION.SDK_INT >= 26) {
-            nm.createNotificationChannel(new NotificationChannel(
-                "irc", "Chat", NotificationManager.IMPORTANCE_LOW));
-            NotificationChannel alert = new NotificationChannel(
-                "chat3_alerts_v2", "Chat messages", NotificationManager.IMPORTANCE_HIGH);
-            alert.enableVibration(true);
-            nm.createNotificationChannel(alert);
+    private boolean mentionsMe(String body) {
+        if (myNick == null || myNick.isEmpty() || body == null)
+            return false;
+        Pattern p = Pattern.compile(
+            "(?i)(?<![A-Za-z0-9_\\[\\]\\\\`^{|}-])"
+            + Pattern.quote(myNick)
+            + "(?![A-Za-z0-9_\\[\\]\\\\`^{|}-])");
+        return p.matcher(body).find();
+    }
+
+    private void appendColored(SpannableStringBuilder sb,
+            String s, int color) {
+        int start = sb.length();
+        sb.append(s);
+        sb.setSpan(new ForegroundColorSpan(color), start, sb.length(),
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    private void appendHighlighted(SpannableStringBuilder sb,
+            String s, int color) {
+        int start = sb.length();
+        sb.append(s);
+        sb.setSpan(new ForegroundColorSpan(color), start, sb.length(),
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new BackgroundColorSpan(0xFF5A3D00),
+            start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    private void rebuild() {
+        if (chatTv == null) return;
+        List<IrcService.Line> list;
+        synchronized (IrcService.buffers) {
+            list = new ArrayList<>(IrcService.buffers
+                .getOrDefault(current, new ArrayList<>()));
         }
-        Intent openApp = new Intent(this, Chat3Activity.class);
-        openApp.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent openPi = PendingIntent.getActivity(this, 1, openApp,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder b = Build.VERSION.SDK_INT >= 26
-            ? new Notification.Builder(this, "irc") : new Notification.Builder(this);
-        Notification n = b.setContentTitle("KampungChat")
-            .setContentText("Chatroom 3 connected")
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentIntent(openPi)
-            .setOngoing(true).build();
-        if (Build.VERSION.SDK_INT >= 34)
-            startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        else startForeground(2, n);
-    }
-
-    @Override public int onStartCommand(Intent i, int f, int id) {
-        if (i != null && i.hasExtra("nick")) {
-            nick = i.getStringExtra("nick");
-            pass = i.getStringExtra("pass");
-            String ch = i.getStringExtra("channel");
-            if (ch != null && !ch.isEmpty()) channel = ch;
-            myNick = nick;
-            wantConnected = true;
-            if (!connected) new Thread(this::connectLoop).start();
-        }
-        return START_STICKY;
-    }
-
-    private void connectLoop() {
-        int delay = 3;
-        String lastError = "";
-        while (wantConnected) {
-            try {
-                status("Connecting...");
-                SSLSocket ssl = null;
-                Exception lastFail = null;
-                int[] ports = {6697, 7000};
-                outer:
-                for (InetAddress a : InetAddress.getAllByName("irc.kampungchat.org")) {
-                    if (!(a instanceof Inet4Address)) continue;
-                    for (int port : ports) {
-                        try {
-                            status("Connecting " + a.getHostAddress() + ":" + port + "...");
-                            SSLSocket s = (SSLSocket) SSLSocketFactory.getDefault().createSocket();
-                            s.connect(new InetSocketAddress(a, port), 8000);
-                            s.startHandshake();
-                            ssl = s;
-                            break outer;
-                        } catch (Exception e) { lastFail = e; }
-                    }
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        SimpleDateFormat fmt = new SimpleDateFormat(
+            "HH:mm:ss", Locale.getDefault());
+        String prevNick = null;
+        lineRanges.clear();
+        lineCopies.clear();
+        int lineIndex = 0;
+        for (IrcService.Line l : list) {
+            int lineStart = sb.length();
+            String time = "[" + fmt.format(new Date(l.time)) + "] ";
+            String body = strip(l.text);
+            boolean mention = l.nick != null
+                && !l.nick.equalsIgnoreCase(myNick)
+                && mentionsMe(body);
+            boolean kickMode = l.type.equals("kick")
+                || l.type.equals("mode")
+                || ((l.nick == null || l.nick.isEmpty())
+                    && (body.contains(" kicked ")
+                        || body.contains(" sets mode ")));
+            if (kickMode) {
+                appendColored(sb, time, 0xFF7A8494);
+                String s = (l.nick == null || l.nick.isEmpty()
+                    ? body : l.nick + " " + body) + "\n";
+                boolean ban = false;
+                String[] bw = body.split(" ");
+                if (bw.length > 2 && bw[0].equals("sets")
+                        && bw[1].equals("mode"))
+                    ban = bw[2].contains("b");
+                int modeColor = (l.type.equals("kick") || ban)
+                    ? 0xFFFF5252 : 0xFFF2A81D;
+                appendColored(sb, s, modeColor);
+            } else if (l.type.equals("join") || l.type.equals("part")
+                    || l.type.equals("quit") || l.type.equals("nick")) {
+                appendColored(sb, time, 0xFF7A8494);
+                int c = l.type.equals("join")
+                    ? 0xFF81C784 : 0xFFE57373;
+                appendColored(sb, l.nick + " " + body + "\n", c);
+            } else if (l.nick == null || l.nick.isEmpty()) {
+                appendColored(sb, time, 0xFF7A8494);
+                appendColored(sb, body + "\n", 0xFF9AA3B2);
+            } else if (l.type.equals("action")) {
+                appendColored(sb, time, 0xFF7A8494);
+                String s = "* " + l.nick + " " + body + "\n";
+                if (mention) appendHighlighted(sb, s, 0xFFFFFFFF);
+                else appendColored(sb, s, nickColor(l.nick));
+            } else if (l.type.equals("notice")) {
+                appendColored(sb, time, 0xFF7A8494);
+                String s = "-" + l.nick + "- " + body + "\n";
+                if (mention) appendHighlighted(sb, s, 0xFFFFFFFF);
+                else appendColored(sb, s, 0xFFFFB74D);
+            } else {
+                appendColored(sb, time, 0xFF7A8494);
+                boolean sameServer = l.nick.equals(prevNick)
+                    && (current.startsWith("*")
+                        || l.nick.contains("."));
+                if (mention) {
+                    if (!sameServer)
+                        appendHighlighted(sb, "<" + l.nick + "> ",
+                            nickColor(l.nick));
+                    appendHighlighted(sb, body + "\n", 0xFFFFFFFF);
+                } else {
+                    if (!sameServer)
+                        appendColored(sb, "<" + l.nick + "> ",
+                            nickColor(l.nick));
+                    appendColored(sb, body + "\n", 0xFFE8ECF1);
                 }
-                if (ssl == null) throw lastFail != null ? lastFail
-                    : new UnknownHostException("No IPv4 address");
-                socket = ssl;
-                socket.setSoTimeout(0);
-                delay = 3;
-                BufferedReader in = new BufferedReader(
-                    new InputStreamReader(socket.getInputStream(), "UTF-8"));
-                out = new BufferedWriter(
-                    new OutputStreamWriter(socket.getOutputStream(), "UTF-8"));
-                sendRaw("NICK " + nick);
-                sendRaw("USER " + nick + " 0 * :KampungChat Android User");
-                String line;
-                while ((line = in.readLine()) != null) {
-                    try { handle(line); } catch (Exception e) {
-                        addLine(new Line(STATUS, "KampungChat",
-                            "Error: " + e.getMessage(), "notice"));
-                    }
-                }
-            } catch (Exception e) {
-                lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
-                status("Disconnected: " + lastError);
             }
-            connected = false;
-            out = null;
-            if (wantConnected) {
-                status("Reconnecting in " + delay + "s... (" + lastError + ")");
-                try { Thread.sleep(delay * 1000L); } catch (Exception ignored2) {}
-                delay = Math.min(delay * 2, 60);
+            prevNick = l.nick;
+            lineRanges.add(new int[]{lineStart, sb.length()});
+            if (l.nick == null || l.nick.isEmpty())
+                lineCopies.add(time + body);
+            else if (l.type.equals("action"))
+                lineCopies.add(time + "* " + l.nick + " " + body);
+            else if (l.type.equals("join") || l.type.equals("part")
+                    || l.type.equals("quit") || l.type.equals("nick")
+                    || l.type.equals("kick") || l.type.equals("mode"))
+                lineCopies.add(time + l.nick + " " + body);
+            else
+                lineCopies.add(time + "<" + l.nick + "> " + body);
+            if (selectedLines.contains(lineIndex))
+                sb.setSpan(new BackgroundColorSpan(0xFF2E5A88),
+                    lineStart, sb.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            lineIndex++;
+        }
+        chatTv.setText(sb);
+        if (stickBottom)
+            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private int lineAt(float x, float y) {
+        if (chatTv.getLayout() == null) return -1;
+        int offset = chatTv.getOffsetForPosition(x, y);
+        for (int i = 0; i < lineRanges.size(); i++)
+            if (offset >= lineRanges.get(i)[0]
+                    && offset < lineRanges.get(i)[1]) return i;
+        return -1;
+    }
+
+    private void toggleSelect(int idx) {
+        if (selectedLines.contains(idx)) selectedLines.remove(idx);
+        else selectedLines.add(idx);
+        updateSelectBar();
+        rebuild();
+    }
+
+    private void updateSelectBar() {
+        if (selectBar == null) return;
+        selectBar.setVisibility(selectedLines.isEmpty()
+            ? View.GONE : View.VISIBLE);
+        selectTv.setText(selectedLines.size() + " selected");
+    }
+
+    private void clearSelection() {
+        selectedLines.clear();
+        updateSelectBar();
+        rebuild();
+    }
+
+    private void copySelected() {
+        List<Integer> idx = new ArrayList<>(selectedLines);
+        Collections.sort(idx);
+        List<String> out = new ArrayList<>();
+        for (int i : idx)
+            if (i < lineCopies.size()) out.add(lineCopies.get(i));
+        android.content.ClipboardManager cm =
+            (android.content.ClipboardManager)
+            getSystemService(CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText("chat",
+            TextUtils.join("\n", out)));
+        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+        clearSelection();
+    }
+
+    private void refreshHeader() {
+        titleTv.setText(current);
+        input.setHint("Message " + current);
+        updateTopic();
+    }
+
+    private void updateTopic() {
+        if (topicTv != null)
+            topicTv.setText(IrcService.topics.getOrDefault(current, ""));
+    }
+
+    private void showTopic() {
+        String topic = strip(
+            IrcService.topics.getOrDefault(current, "")).trim();
+        new AlertDialog.Builder(this)
+            .setTitle(current)
+            .setMessage(topic.isEmpty() ? "No topic" : topic)
+            .setPositiveButton("OK", null)
+            .setNeutralButton("Copy", (d, which) -> {
+                android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(
+                    ClipData.newPlainText("topic", topic));
+                Toast.makeText(this, "Topic copied",
+                    Toast.LENGTH_SHORT).show();
+            })
+            .show();
+    }
+
+    private void switchTo(String name) {
+        current = name;
+        mentionBuffers.remove(name);
+        updateMentionDot();
+        bufferPanel.setVisibility(View.GONE);
+        userPanel.setVisibility(View.GONE);
+        selectedLines.clear();
+        updateSelectBar();
+        stickBottom = true;
+        refreshHeader(); rebuild(); rebuildUsers(); rebuildBuffers();
+    }
+
+    private void closeBuffer(String name) {
+        if (name.startsWith("#") && IrcService.instance != null)
+            IrcService.instance.sendRaw("PART " + name);
+        synchronized (IrcService.buffers) {
+            IrcService.buffers.remove(name);
+        }
+        IrcService.users.remove(name);
+        IrcService.topics.remove(name);
+        mentionBuffers.remove(name);
+        updateMentionDot();
+        if (name.equals(current)) {
+            String next = null;
+            synchronized (IrcService.buffers) {
+                if (IrcService.buffers.containsKey("#kampung"))
+                    next = "#kampung";
+                else if (!IrcService.buffers.isEmpty())
+                    next = IrcService.buffers.keySet().iterator().next();
             }
+            current = next != null ? next : "#kampung";
+            mentionBuffers.remove(current);
+            updateMentionDot();
+            selectedLines.clear();
+            updateSelectBar();
+            stickBottom = true;
+            refreshHeader(); rebuild(); rebuildUsers();
+        }
+        rebuildBuffers();
+    }
+
+    private void toggleBuffers() {
+        if (bufferPanel.getVisibility() == View.VISIBLE) {
+            bufferPanel.setVisibility(View.GONE);
+        } else {
+            userPanel.setVisibility(View.GONE);
+            rebuildBuffers();
+            bufferPanel.setVisibility(View.VISIBLE);
         }
     }
 
-    public void sendRaw(String s) {
-        sender.execute(() -> {
-            try {
-                if (out != null) { out.write(s + "\r\n"); out.flush(); }
-            } catch (Exception ignored2) {}
+    private void toggleUsers() {
+        if (userPanel.getVisibility() == View.VISIBLE) {
+            userPanel.setVisibility(View.GONE);
+        } else {
+            bufferPanel.setVisibility(View.GONE);
+            rebuildUsers();
+            userPanel.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void updateMentionDot() {
+        if (mentionDot != null)
+            mentionDot.setVisibility(mentionBuffers.isEmpty()
+                ? View.GONE : View.VISIBLE);
+    }
+
+    private void rebuildBuffers() {
+        if (bufferBox == null) return;
+        bufferBox.removeAllViews();
+        TextView head = tv("Chats", 18, 0xFFFFFFFF, true);
+        head.setPadding(0, 0, 0, dp(10));
+        bufferBox.addView(head);
+
+        List<String> names = new ArrayList<>();
+        names.add("#kampung");
+        synchronized (IrcService.buffers) {
+            for (String k : IrcService.buffers.keySet())
+                if (!names.contains(k)) names.add(k);
+        }
+        for (String name : names) {
+            boolean active = name.equals(current);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            if (active) row.setBackground(rounded(0xFF111111, 10, 0));
+
+            TextView t = tv(name, 16,
+                active ? 0xFFF2A81D : 0xFFE8ECF1, active);
+            t.setPadding(dp(10), dp(12), dp(4), dp(12));
+            t.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            t.setOnClickListener(v -> switchTo(name));
+            row.addView(t);
+
+            if (mentionBuffers.contains(name)) {
+                TextView dot = tv("\u25CF", 11, 0xFFFF3B30, true);
+                dot.setPadding(dp(2), 0, dp(2), 0);
+                row.addView(dot);
+            }
+
+            TextView x = tv("\u00D7", 20, 0xFF9AA3B2, false);
+            x.setGravity(Gravity.CENTER);
+            x.setPadding(dp(10), dp(8), dp(10), dp(8));
+            x.setOnClickListener(v -> closeBuffer(name));
+            row.addView(x);
+
+            bufferBox.addView(row);
+        }
+
+        TextView disc = tv("Disconnect", 16, 0xFFE57373, false);
+        disc.setPadding(dp(10), dp(18), dp(10), dp(12));
+        disc.setOnClickListener(v -> {
+            if (IrcService.instance != null)
+                IrcService.instance.disconnect();
+            IrcService.buffers.clear();
+            mentionBuffers.clear();
+            showConnect();
         });
+        bufferBox.addView(disc);
     }
 
-    public void sendMsg(String target, String text) {
-        sendRaw("PRIVMSG " + target + " :" + text);
-        addLine(new Line(target, myNick, text, "msg"));
-    }
-
-    public void disconnect() {
-        wantConnected = false;
-        sendRaw("QUIT :KampungChat Android");
-        new Thread(() -> {
-            try { Thread.sleep(400); } catch (Exception ignored2) {}
-            try { if (socket != null) socket.close(); } catch (Exception ignored2) {}
-        }).start();
-        connected = false;
-        stopSelf();
-    }
-
-    private void status(String s) {
-        addLine(new Line(STATUS, "KampungChat", s, "notice"));
-        if (listener != null) listener.onStatus(s);
-    }
-
-    private void addLine(Line l) {
-        synchronized (buffers) {
-            List<Line> list = buffers.get(l.target);
-            if (list == null) { list = new ArrayList<>(); buffers.put(l.target, list); }
-            list.add(l);
-            if (list.size() > 500) list.remove(0);
+    private void rebuildUsers() {
+        if (userBox == null) return;
+        userBox.removeAllViews();
+        Map<String, String> m = IrcService.users.get(current);
+        if (m == null) {
+            userBox.addView(tv("No userlist", 14, 0xFF9AA3B2, false));
+            return;
         }
-        if (listener != null) listener.onLine(l);
+        String[] prefixes = {"~", "&", "@", "%", "+", ""};
+        String[] labels = {"OWNER", "ADMINS", "OPS",
+            "HALF OPS", "VOICED", "USERS"};
+        int[] colors = {0xFFFF8A65, 0xFFE57373, 0xFF81C784,
+            0xFF4DB6AC, 0xFFFFB74D, 0xFF9AA3B2};
+        for (int i = 0; i < prefixes.length; i++) {
+            List<String> names = new ArrayList<>();
+            for (Map.Entry<String, String> e : m.entrySet())
+                if (e.getValue().equals(prefixes[i]))
+                    names.add(e.getKey());
+            if (names.isEmpty()) continue;
+            Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
+            TextView head = tv(labels[i] + " - " + names.size(),
+                12, colors[i], true);
+            head.setPadding(0, dp(14), 0, dp(6));
+            userBox.addView(head);
+            for (String name : names) {
+                TextView nt = tv(prefixes[i] + name,
+                    15, nickColor(name), false);
+                nt.setPadding(0, dp(6), 0, dp(6));
+                nt.setOnClickListener(v -> userMenu(name));
+                userBox.addView(nt);
+            }
+        }
     }
 
-    private void notifyMsg(String title, String text) {
-        Intent open = new Intent(this, Chat3Activity.class);
-        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent pi = PendingIntent.getActivity(this, 0, open,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder b = Build.VERSION.SDK_INT >= 26
-            ? new Notification.Builder(this, "chat3_alerts_v2")
+    private boolean hasAccess() {
+        Map<String, String> m = IrcService.users.get(current);
+        if (m == null) return false;
+        for (Map.Entry<String, String> e : m.entrySet())
+            if (e.getKey().equalsIgnoreCase(myNick))
+                return !e.getValue().isEmpty()
+                    && "~&@%".contains(e.getValue());
+        return false;
+    }
+
+    private String banMask(String nick) {
+        String hm = hostmasks.get(nick.toLowerCase());
+        if (hm != null && hm.contains("@"))
+            return "*!*@" + hm.substring(hm.indexOf('@') + 1);
+        return nick + "!*@*";
+    }
+
+    private void userMenu(String nick) {
+        boolean isIgnored =
+            IrcService.ignored.contains(nick.toLowerCase());
+        List<String> items = new ArrayList<>(Arrays.asList(
+            "PM", "Whois", "Copy hostmask",
+            isIgnored ? "Unignore" : "Ignore"));
+        if (hasAccess() && current.startsWith("#")) {
+            items.add("Voice (+)");
+            items.add("Devoice (-)");
+            items.add("Kick");
+            items.add("Ban");
+            items.add("Kick + Ban");
+        }
+        new AlertDialog.Builder(this).setTitle(nick)
+            .setItems(items.toArray(new String[0]), (d, which) -> {
+                if (IrcService.instance == null) return;
+                switch (items.get(which)) {
+                    case "PM":
+                        switchTo(nick);
+                        break;
+                    case "Whois":
+                        whoisAsInfo = false;
+                        IrcService.instance.sendRaw("WHOIS " + nick);
+                        break;
+                    case "Copy hostmask": {
+                        String hm = hostmasks.get(nick.toLowerCase());
+                        String text = hm != null
+                            ? nick + "!" + hm : nick + "!*@*";
+                        android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager)
+                            getSystemService(CLIPBOARD_SERVICE);
+                        cm.setPrimaryClip(ClipData.newPlainText(
+                            "hostmask", text));
+                        Toast.makeText(this, "Copied: " + text,
+                            Toast.LENGTH_SHORT).show();
+                        break;
+                    }
+                    case "Ignore":
+                        IrcService.ignored.add(nick.toLowerCase());
+                        Toast.makeText(this, nick + " ignored",
+                            Toast.LENGTH_SHORT).show();
+                        break;
+                    case "Unignore":
+                        IrcService.ignored.remove(nick.toLowerCase());
+                        Toast.makeText(this, nick + " unignored",
+                            Toast.LENGTH_SHORT).show();
+                        break;
+                    case "Voice (+)":
+                        IrcService.instance.sendRaw(
+                            "MODE " + current + " +v " + nick);
+                        break;
+                    case "Devoice (-)":
+                        IrcService.instance.sendRaw(
+                            "MODE " + current + " -v " + nick);
+                        break;
+                    case "Kick":
+                        IrcService.instance.sendRaw(
+                            "KICK " + current + " " + nick);
+                        break;
+                    case "Ban":
+                        IrcService.instance.sendRaw("MODE " + current
+                            + " +b " + banMask(nick));
+                        break;
+                    case "Kick + Ban":
+                        IrcService.instance.sendRaw("MODE " + current
+                            + " +b " + banMask(nick));
+                        IrcService.instance.sendRaw(
+                            "KICK " + current + " " + nick);
+                        break;
+                }
+            }).show();
+    }
+
+    private String cleanWhois(String info) {
+        String s = info.replaceAll(
+            "(?i)(has client certificate fingerprint)\\s*\\n\\s*"
+            + "has client certificate fingerprint\\s*", "$1 ");
+        s = s.replaceAll(
+            "(?i)(has client certificate fingerprint)\\s+"
+            + "has client certificate fingerprint\\s*", "$1 ");
+        String[] lines = s.split("\n");
+        List<String> out = new ArrayList<>();
+        for (String raw : lines) {
+            String line = raw.trim();
+            if (line.isEmpty()) continue;
+            if (!out.isEmpty() && out.get(out.size() - 1).equals(line))
+                continue;
+            out.add(line);
+        }
+        return TextUtils.join("\n", out);
+    }
+
+    private void postNotification(IrcService.Line l, String body) {
+        NotificationManager nm = (NotificationManager)
+            getSystemService(NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        String channelId = "chat3_mentions";
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(
+                channelId, "Chat mentions",
+                NotificationManager.IMPORTANCE_HIGH);
+            nm.createNotificationChannel(ch);
+        }
+        Intent intent = new Intent(this, Chat3Activity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+            | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent pi = PendingIntent.getActivity(this,
+            l.target.hashCode(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT
+                | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+            ? new Notification.Builder(this, channelId)
             : new Notification.Builder(this);
-        Notification n = b.setContentTitle(title)
-            .setContentText(text)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+        Notification n = builder
+            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setContentTitle(l.nick + " in " + l.target)
+            .setContentText(body)
+            .setStyle(new Notification.BigTextStyle().bigText(body))
             .setContentIntent(pi)
             .setAutoCancel(true)
-            .setCategory(Notification.CATEGORY_MESSAGE)
-            .setPriority(Notification.PRIORITY_HIGH)
-            .setDefaults(Notification.DEFAULT_ALL)
             .build();
-        getSystemService(NotificationManager.class).notify(notifId++, n);
+        nm.notify(l.target.hashCode(), n);
     }
 
-    private String idleText(long sec) {
-        long d = sec / 86400, h = sec % 86400 / 3600, m = sec % 3600 / 60, s = sec % 60;
-        if (d > 0) return d + "d " + h + "h " + m + "m " + s + "s";
-        if (h > 0) return h + "h " + m + "m " + s + "s";
-        if (m > 0) return m + "m " + s + "s";
-        return s + "s";
+    private void checkMention(IrcService.Line l) {
+        if (l.nick == null || l.nick.equalsIgnoreCase(myNick)) return;
+        if (l.type.equals("join") || l.type.equals("part")
+                || l.type.equals("quit") || l.type.equals("nick"))
+            return;
+        String body = strip(l.text);
+        boolean pm = !l.target.startsWith("#")
+            && !l.target.startsWith("*");
+        if (!pm && !mentionsMe(body)) return;
+        if (l.target.equals(current)) return;
+        mentionBuffers.add(l.target);
+        updateMentionDot();
+        if (bufferPanel != null
+                && bufferPanel.getVisibility() == View.VISIBLE)
+            rebuildBuffers();
+        postNotification(l, body);
     }
 
-    private long num(String s) {
-        try { return Long.parseLong(s.replace(":", "").trim()); }
-        catch (Exception e) { return 0; }
+    @Override public void onLine(IrcService.Line l) {
+        runOnUiThread(() -> {
+            if (l.nick != null && l.text != null) {
+                Matcher mt = Pattern.compile(
+                    "([A-Za-z0-9_.\\-]+@[A-Za-z0-9_.\\-]+)")
+                    .matcher(l.text);
+                if (mt.find())
+                    hostmasks.put(l.nick.toLowerCase(), mt.group(1));
+            }
+            checkMention(l);
+            if (chatTv == null) return;
+            if (l.target.equals(current)) rebuild();
+            if (bufferPanel != null
+                    && bufferPanel.getVisibility() == View.VISIBLE)
+                rebuildBuffers();
+        });
     }
-
-    private void handle(String raw) {
-        if (raw.startsWith("PING")) { sendRaw("PONG" + raw.substring(4)); return; }
-        String prefix = "", rest = raw;
-        if (raw.startsWith(":")) {
-            int sp = raw.indexOf(' ');
-            if (sp < 0) return;
-            prefix = raw.substring(1, sp);
-            rest = raw.substring(sp + 1);
-        }
-        String fromNick = prefix.contains("!") ? prefix.substring(0, prefix.indexOf('!')) : prefix;
-        String ident = "", host = "";
-        if (prefix.contains("!") && prefix.contains("@")) {
-            ident = prefix.substring(prefix.indexOf('!') + 1, prefix.indexOf('@'));
-            host = prefix.substring(prefix.indexOf('@') + 1);
-        }
-        String mask = ident.isEmpty() ? "" : " (" + ident + "@" + host + ")";
-        if (!ident.isEmpty()) masks.put(fromNick.toLowerCase(), ident + "@" + host);
-        String[] parts = rest.split(" ", 3);
-        String cmd = parts[0];
-        String arg = parts.length > 1 ? parts[1] : "";
-        String trail = "";
-        int ci = rest.indexOf(" :");
-        if (ci >= 0) trail = rest.substring(ci + 2);
-        String[] all = rest.split(" ");
-
-        switch (cmd) {
-            case "001":
-                connected = true;
-                status("Connected");
-                if (!trail.isEmpty()) addLine(new Line(STATUS, fromNick, trail, "notice"));
-                if (pass != null && !pass.isEmpty())
-                    sendRaw("PRIVMSG NickServ :IDENTIFY " + pass);
-                sendRaw("JOIN " + channel);
-                break;
-            case "002": case "003": case "004":
-                if (!trail.isEmpty()) addLine(new Line(STATUS, fromNick, trail, "notice"));
-                break;
-            case "372": case "375": case "376":
-                addLine(new Line(STATUS, fromNick, trail, "motd"));
-                break;
-            case "433":
-                nick = nick + "_"; myNick = nick;
-                sendRaw("NICK " + nick);
-                break;
-            case "PRIVMSG": {
-                if (ignored.contains(fromNick.toLowerCase())) break;
-                boolean isChan = arg.startsWith("#");
-                String target = isChan ? arg : fromNick;
-                String text = trail;
-                String type = "msg";
-                if (text.startsWith("\u0001ACTION ") && text.endsWith("\u0001")) {
-                    text = text.substring(8, text.length() - 1); type = "action";
-                }
-                addLine(new Line(target, fromNick, text, type));
-                if (!fromNick.equalsIgnoreCase(myNick)) {
-                    if (!isChan) notifyMsg(fromNick, stripCodes(text));
-                    else if (text.toLowerCase().contains(myNick.toLowerCase()))
-                        notifyMsg(fromNick + " in " + arg, stripCodes(text));
-                }
-                break;
-            }
-            case "NOTICE":
-                if (arg.startsWith("#"))
-                    addLine(new Line(arg, fromNick, trail, "notice"));
-                else if (fromNick.contains(".") || fromNick.isEmpty())
-                    addLine(new Line(STATUS, fromNick.isEmpty() ? "KampungChat" : fromNick, trail, "motd"));
-                else
-                    addLine(new Line(fromNick, fromNick, trail, "notice"));
-                break;
-            case "JOIN": {
-                String ch = trail.isEmpty() ? arg : trail.split(" ")[0];
-                Map<String, String> m = users.get(ch);
-                if (m == null) { m = new HashMap<>(); users.put(ch, m); }
-                if (!m.containsKey(fromNick)) m.put(fromNick, "");
-                addLine(new Line(ch, fromNick, mask + " has joined " + ch, "join"));
-                if (fromNick.equalsIgnoreCase(myNick)) {
-                    sendRaw("MODE " + ch);
-                    sendRaw("TOPIC " + ch);
-                }
-                if (listener != null) listener.onUsers(ch);
-                break;
-            }
-            case "PART": {
-                Map<String, String> m = users.get(arg);
-                if (m != null) m.remove(fromNick);
-                addLine(new Line(arg, fromNick,
-                    mask + " has left " + arg + (trail.isEmpty() ? "" : " [" + trail + "]"), "part"));
-                if (listener != null) listener.onUsers(arg);
-                break;
-            }
-            case "KICK": {
-                String kicked = all.length > 2 ? all[2] : "";
-                Map<String, String> m = users.get(arg);
-                if (m != null) m.remove(kicked);
-                addLine(new Line(arg, fromNick,
-                    "kicked " + kicked + (trail.isEmpty() ? "" : " [" + trail + "]"), "kick"));
-                if (listener != null) listener.onUsers(arg);
-                break;
-            }
-            case "QUIT":
-                for (Map.Entry<String, Map<String, String>> e : users.entrySet()) {
-                    if (e.getValue().remove(fromNick) != null) {
-                        addLine(new Line(e.getKey(), fromNick,
-                            mask + " has quit" + (trail.isEmpty() ? "" : " [" + trail + "]"), "quit"));
-                        if (listener != null) listener.onUsers(e.getKey());
-                    }
-                }
-                break;
-            case "NICK":
-                for (Map<String, String> m : users.values()) {
-                    String p = m.remove(fromNick);
-                    if (p != null) m.put(trail, p);
-                }
-                if (fromNick.equals(myNick)) myNick = trail;
-                for (String ch : users.keySet())
-                    addLine(new Line(ch, fromNick, "is now known as " + trail, "nick"));
-                break;
-            case "TOPIC":
-                topics.put(arg, stripCodes(trail));
-                addLine(new Line(arg, fromNick, "changed topic to: " + stripCodes(trail), "mode"));
-                if (listener != null) listener.onTopic(arg, stripCodes(trail));
-                break;
-            case "331":
-                if (all.length > 2) topics.put(all[2], "");
-                break;
-            case "332":
-                if (all.length > 2) {
-                    topics.put(all[2], stripCodes(trail));
-                    if (listener != null) listener.onTopic(all[2], stripCodes(trail));
-                }
-                break;
-            case "333":
-                if (all.length > 4)
-                    addLine(new Line(all[2], all[3], "set the topic on " +
-                        new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-                            .format(new Date(num(all[4]) * 1000)), "mode"));
-                break;
-            case "324":
-                if (all.length > 3) {
-                    StringBuilder modes = new StringBuilder(all[3].replace(":", ""));
-                    for (int i = 4; i < all.length; i++)
-                        modes.append(" ").append(all[i].replace(":", ""));
-                    chanModes.put(all[2], modes.toString());
-                    if (listener != null) listener.onTopic(all[2], topics.getOrDefault(all[2], ""));
-                }
-                break;
-            case "353": {
-                if (all.length < 4) break;
-                String ch = all[3];
-                Map<String, String> m = users.get(ch);
-                if (m == null) { m = new HashMap<>(); users.put(ch, m); }
-                for (String name : trail.split(" ")) {
-                    if (name.isEmpty()) continue;
-                    String pre = "";
-                    char c = name.charAt(0);
-                    if ("~&@%+".indexOf(c) >= 0) { pre = String.valueOf(c); name = name.substring(1); }
-                    if (!name.isEmpty()) m.put(name, pre);
-                }
-                if (listener != null) listener.onUsers(ch);
-                break;
-            }
-            case "MODE": {
-                String modes = rest.substring(cmd.length() + 1 + arg.length()).trim();
-                if (modes.startsWith(":")) modes = modes.substring(1);
-                modes = modes.replace(" :", " ");
-                if (arg.startsWith("#")) {
-                    addLine(new Line(arg, fromNick, "sets mode " + modes,
-                        modes.contains("+b") ? "ban" : "mode"));
-                    sendRaw("NAMES " + arg);
-                    sendRaw("MODE " + arg);
-                } else {
-                    addLine(new Line(STATUS, fromNick, "sets mode " + modes + " on " + arg, "mode"));
-                }
-                break;
-            }
-            case "301":
-                if (all.length > 2) whoisNick = all[2];
-                whoisAway = true;
-                whoisBuf.append(whoisNick).append(" is away: ").append(trail).append("\n");
-                break;
-            case "311":
-                if (all.length > 5) {
-                    whoisNick = all[2];
-                    whoisBuf.append(all[2]).append(" is ").append(all[3]).append("@")
-                        .append(all[4]).append(" (").append(trail).append(")\n");
-                }
-                break;
-            case "312":
-                if (all.length > 3)
-                    whoisBuf.append(whoisNick).append(" using ").append(all[3])
-                        .append(" (").append(trail).append(")\n");
-                break;
-            case "313":
-                whoisBuf.append(whoisNick).append(" ").append(trail).append("\n");
-                break;
-            case "317":
-                if (all.length > 4) {
-                    whoisBuf.append(whoisNick).append(" has been idle ")
-                        .append(idleText(num(all[3]))).append("\n");
-                    whoisBuf.append(whoisNick).append(" signed on ")
-                        .append(new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
-                            .format(new Date(num(all[4]) * 1000))).append("\n");
-                }
-                break;
-            case "319":
-                whoisBuf.append(whoisNick).append(" on ").append(trail).append("\n");
-                break;
-            case "330":
-                if (all.length > 3)
-                    whoisBuf.append(whoisNick).append(" is logged in as ")
-                        .append(all[3]).append("\n");
-                break;
-            case "307":
-                whoisBuf.append(whoisNick).append(" ").append(trail).append("\n");
-                break;
-            case "338":
-                if (all.length > 3)
-                    whoisBuf.append(whoisNick).append(" actual host: ")
-                        .append(all[3]).append("\n");
-                break;
-            case "378":
-                whoisBuf.append(whoisNick).append(" ").append(trail).append("\n");
-                break;
-            case "671":
-                whoisBuf.append(whoisNick).append(" ").append(trail).append("\n");
-                break;
-            case "276":
-                whoisBuf.append(whoisNick).append(" has client certificate fingerprint ")
-                    .append(trail).append("\n");
-                break;
-            case "275": case "310": case "320": case "335": case "379":
-                whoisBuf.append(whoisNick).append(" ").append(trail).append("\n");
-                break;
-            case "318": {
-                String info = whoisBuf.toString();
-                if (listener != null) listener.onWhois(whoisNick,
-                    whoisNick + (whoisAway ? " is away" : " is online")
-                    + "\n" + info + "End of /WHOIS list.");
-                whoisBuf.setLength(0);
-                whoisAway = false;
-                break;
-            }
-            case "401":
-                if (listener != null)
-                    listener.onWhois(all.length > 2 ? all[2] : "",
-                        (all.length > 2 ? all[2] : "") + " is offline / no such nick");
-                whoisBuf.setLength(0);
-                whoisAway = false;
-                break;
-        }
+    @Override public void onUsers(String ch) {
+        runOnUiThread(() -> { if (ch.equals(current)) rebuildUsers(); });
     }
-
-    @Override public IBinder onBind(Intent i) { return null; }
-    @Override public void onDestroy() { instance = null; super.onDestroy(); }
+    @Override public void onTopic(String ch, String topic) {
+        runOnUiThread(() -> { if (ch.equals(current)) updateTopic(); });
+    }
+    @Override public void onStatus(String s) {
+        runOnUiThread(() -> {
+            if (statusTv != null) statusTv.setText(s);
+        });
+    }
+    @Override public void onWhois(String nick, String info) {
+        runOnUiThread(() -> {
+            String clean = cleanWhois(info);
+            new AlertDialog.Builder(this)
+                .setTitle((whoisAsInfo ? "Info: " : "Whois: ") + nick)
+                .setMessage(clean.isEmpty() ? "No info" : clean)
+                .setPositiveButton("OK", null).show();
+        });
+    }
 }
