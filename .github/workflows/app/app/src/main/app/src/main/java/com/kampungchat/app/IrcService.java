@@ -226,6 +226,12 @@ public class IrcService extends Service {
         catch (Exception e) { return 0; }
     }
 
+    private boolean isServiceNick(String n) {
+        String s = n.toLowerCase();
+        return s.endsWith("serv") || s.equals("global")
+            || s.equals("kampungchat") || n.contains(".");
+    }
+
     private void applyMode(String ch, String modes) {
         Map<String, String> m = users.get(ch);
         if (m == null) return;
@@ -317,7 +323,8 @@ public class IrcService extends Service {
             case "PRIVMSG": {
                 if (ignored.contains(fromNick.toLowerCase())) break;
                 boolean isChan = arg.startsWith("#");
-                String target = isChan ? arg : fromNick;
+                String target = isChan ? arg
+                    : isServiceNick(fromNick) ? STATUS : fromNick;
                 String text = trail;
                 String type = "msg";
                 if (text.startsWith("\u0001ACTION ") && text.endsWith("\u0001")) {
@@ -325,8 +332,9 @@ public class IrcService extends Service {
                 }
                 addLine(new Line(target, fromNick, text, type));
                 if (!fromNick.equalsIgnoreCase(myNick)) {
-                    if (!isChan) notifyMsg(fromNick, stripCodes(text));
-                    else if (text.toLowerCase().contains(myNick.toLowerCase()))
+                    if (!isChan && !isServiceNick(fromNick))
+                        notifyMsg(fromNick, stripCodes(text));
+                    else if (isChan && text.toLowerCase().contains(myNick.toLowerCase()))
                         notifyMsg(fromNick + " in " + arg, stripCodes(text));
                 }
                 break;
@@ -334,8 +342,10 @@ public class IrcService extends Service {
             case "NOTICE":
                 if (arg.startsWith("#"))
                     addLine(new Line(arg, fromNick, trail, "notice"));
-                else if (fromNick.contains(".") || fromNick.isEmpty())
-                    addLine(new Line(STATUS, fromNick.isEmpty() ? "KampungChat" : fromNick, trail, "motd"));
+                else if (isServiceNick(fromNick) || fromNick.isEmpty())
+                    addLine(new Line(STATUS,
+                        fromNick.isEmpty() ? "KampungChat" : fromNick,
+                        trail, "notice"));
                 else
                     addLine(new Line(fromNick, fromNick, trail, "notice"));
                 break;
