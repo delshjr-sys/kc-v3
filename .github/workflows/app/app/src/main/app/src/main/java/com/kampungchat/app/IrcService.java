@@ -26,6 +26,7 @@ public class IrcService extends Service {
         void onWhois(String nick, String info);
     }
 
+    public static final String STATUS = "*status";
     public static IrcService instance;
     public static final Map<String, List<Line>> buffers = new LinkedHashMap<>();
     public static final Map<String, Map<String, String>> users = new HashMap<>();
@@ -37,10 +38,12 @@ public class IrcService extends Service {
     private Listener listener;
     private Socket socket;
     private BufferedWriter out;
-    private String nick, pass;
+    private String nick, pass, channel = "#kampung";
     private boolean wantConnected = false;
     private final StringBuilder whoisBuf = new StringBuilder();
     private String whoisNick = "";
+    private final ExecutorService sender = Executors.newSingleThreadExecutor();
+    private int notifId = 100;
 
     public void setListener(Listener l) { listener = l; }
 
@@ -48,9 +51,14 @@ public class IrcService extends Service {
         super.onCreate();
         instance = this;
         NotificationManager nm = getSystemService(NotificationManager.class);
-        if (Build.VERSION.SDK_INT >= 26)
+        if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(new NotificationChannel(
                 "irc", "Chat", NotificationManager.IMPORTANCE_LOW));
+            NotificationChannel alert = new NotificationChannel(
+                "chat3_alerts_v2", "Chat messages", NotificationManager.IMPORTANCE_HIGH);
+            alert.enableVibration(true);
+            nm.createNotificationChannel(alert);
+        }
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(this, "irc") : new Notification.Builder(this);
         Notification n = b.setContentTitle("KampungChat")
@@ -66,6 +74,8 @@ public class IrcService extends Service {
         if (i != null && i.hasExtra("nick")) {
             nick = i.getStringExtra("nick");
             pass = i.getStringExtra("pass");
+            String ch = i.getStringExtra("channel");
+            if (ch != null && !ch.isEmpty()) channel = ch;
             myNick = nick;
             wantConnected = true;
             if (!connected) new Thread(this::connectLoop).start();
@@ -73,7 +83,7 @@ public class IrcService extends Service {
         return START_STICKY;
     }
 
-        private void connectLoop() {
+    private void connectLoop() {
         int delay = 3;
         String lastError = "";
         while (wantConnected) {
@@ -97,12 +107,18 @@ public class IrcService extends Service {
                 sendRaw("NICK " + nick);
                 sendRaw("USER " + nick + " 0 * :KampungChat Android User");
                 String line;
-                while ((line = in.readLine()) != null) handle(line);
+                while ((line = in.readLine()) != null) {
+                    try { handle(line); } catch (Exception e) {
+                        addLine(new Line(STATUS, "KampungChat",
+                            "Error: " + e.getMessage(), "notice"));
+                    }
+                }
             } catch (Exception e) {
                 lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
                 status("Disconnected: " + lastError);
             }
             connected = false;
+            out = null;
             if (wantConnected) {
                 status("Reconnecting in " + delay + "s... (" + lastError + ")");
                 try { Thread.sleep(delay * 1000L); } catch (Exception ignored2) {}
@@ -111,10 +127,12 @@ public class IrcService extends Service {
         }
     }
 
-    public synchronized void sendRaw(String s) {
-        try {
-            if (out != null) { out.write(s + "\r\n"); out.flush(); }
-        } catch (Exception ignored2) {}
+    public void sendRaw(String s) {
+        sender.execute(() -> {
+            try {
+                if (out != null) { out.write(s + "\r\n"); out.flush(); }
+            } catch (Exception ignored2) {}
+        });
     }
 
     public void sendMsg(String target, String text) {
@@ -125,12 +143,18 @@ public class IrcService extends Service {
     public void disconnect() {
         wantConnected = false;
         sendRaw("QUIT :KampungChat Android");
-        try { if (socket != null) socket.close(); } catch (Exception ignored2) {}
+        new Thread(() -> {
+            try { Thread.sleep(400); } catch (Exception ignored2) {}
+            try { if (socket != null) socket.close(); } catch (Exception ignored2) {}
+        }).start();
         connected = false;
         stopSelf();
     }
 
-    private void status(String s) { if (listener != null) listener.onStatus(s); }
+    private void status(String s) {
+        addLine(new Line(STATUS, "KampungChat", s, "notice"));
+        if (listener != null) listener.onStatus(s);
+    }
 
     private void addLine(Line l) {
         synchronized (buffers) {
@@ -142,30 +166,56 @@ public class IrcService extends Service {
         if (listener != null) listener.onLine(l);
     }
 
+    private void notifyMsg(String title, String text) {
+        Intent open = new Intent(this, Chat3Activity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+            ? new Notification.Builder(this, "chat3_alerts_v2")
+            : new Notification.Builder(this);
+        Notification n = b.setContentTitle(title)
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setPriority(Notification.PRIORITY_HIGH)
+            .setDefaults(Notification.DEFAULT_ALL)
+            .build();
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.notify(notifId++, n);
+    }
+
     private void handle(String raw) {
         if (raw.startsWith("PING")) { sendRaw("PONG" + raw.substring(4)); return; }
         String prefix = "", rest = raw;
         if (raw.startsWith(":")) {
             int sp = raw.indexOf(' ');
+            if (sp < 0) return;
             prefix = raw.substring(1, sp);
             rest = raw.substring(sp + 1);
         }
         String fromNick = prefix.contains("!") ? prefix.substring(0, prefix.indexOf('!')) : prefix;
-        String host = prefix.contains("@") ? prefix.substring(prefix.indexOf('@') + 1) : "";
         String[] parts = rest.split(" ", 3);
         String cmd = parts[0];
         String arg = parts.length > 1 ? parts[1] : "";
         String trail = "";
         int ci = rest.indexOf(" :");
         if (ci >= 0) trail = rest.substring(ci + 2);
+        String[] all = rest.split(" ");
 
         switch (cmd) {
             case "001":
                 connected = true;
                 status("Connected");
+                if (!trail.isEmpty()) addLine(new Line(STATUS, fromNick, trail, "notice"));
                 if (pass != null && !pass.isEmpty())
                     sendRaw("PRIVMSG NickServ :IDENTIFY " + pass);
-                sendRaw("JOIN #kampung");
+                sendRaw("JOIN " + channel);
+                break;
+            case "002": case "003": case "004": case "372": case "375": case "376":
+                if (!trail.isEmpty()) addLine(new Line(STATUS, fromNick, trail, "notice"));
                 break;
             case "433":
                 nick = nick + "_"; myNick = nick;
@@ -173,23 +223,31 @@ public class IrcService extends Service {
                 break;
             case "PRIVMSG": {
                 if (ignored.contains(fromNick.toLowerCase())) break;
-                String target = arg.startsWith("#") ? arg : fromNick;
+                boolean isChan = arg.startsWith("#");
+                String target = isChan ? arg : fromNick;
                 String text = trail;
                 String type = "msg";
                 if (text.startsWith("\u0001ACTION ") && text.endsWith("\u0001")) {
                     text = text.substring(8, text.length() - 1); type = "action";
                 }
                 addLine(new Line(target, fromNick, text, type));
+                if (!fromNick.equalsIgnoreCase(myNick)) {
+                    if (!isChan) notifyMsg(fromNick, text);
+                    else if (text.toLowerCase().contains(myNick.toLowerCase()))
+                        notifyMsg(fromNick + " in " + arg, text);
+                }
                 break;
             }
             case "NOTICE":
                 if (arg.startsWith("#"))
                     addLine(new Line(arg, fromNick, trail, "notice"));
-                else if (!fromNick.isEmpty())
+                else if (fromNick.contains(".") || fromNick.isEmpty())
+                    addLine(new Line(STATUS, fromNick.isEmpty() ? "KampungChat" : fromNick, trail, "notice"));
+                else
                     addLine(new Line(fromNick, fromNick, trail, "notice"));
                 break;
             case "JOIN": {
-                String ch = trail.isEmpty() ? arg : trail;
+                String ch = trail.isEmpty() ? arg : trail.split(" ")[0];
                 Map<String, String> m = users.get(ch);
                 if (m == null) { m = new HashMap<>(); users.put(ch, m); }
                 if (!m.containsKey(fromNick)) m.put(fromNick, "");
@@ -225,15 +283,15 @@ public class IrcService extends Service {
                 topics.put(arg, trail);
                 if (listener != null) listener.onTopic(arg, trail);
                 break;
-            case "332": {
-                String ch = rest.split(" ")[2];
-                topics.put(ch, trail);
-                if (listener != null) listener.onTopic(ch, trail);
+            case "332":
+                if (all.length > 2) {
+                    topics.put(all[2], trail);
+                    if (listener != null) listener.onTopic(all[2], trail);
+                }
                 break;
-            }
             case "353": {
-                String[] p = rest.split(" ");
-                String ch = p[3];
+                if (all.length < 4) break;
+                String ch = all[3];
                 Map<String, String> m = users.get(ch);
                 if (m == null) { m = new HashMap<>(); users.put(ch, m); }
                 for (String name : trail.split(" ")) {
@@ -241,7 +299,7 @@ public class IrcService extends Service {
                     String pre = "";
                     char c = name.charAt(0);
                     if ("~&@%+".indexOf(c) >= 0) { pre = String.valueOf(c); name = name.substring(1); }
-                    m.put(name, pre);
+                    if (!name.isEmpty()) m.put(name, pre);
                 }
                 if (listener != null) listener.onUsers(ch);
                 break;
@@ -250,7 +308,7 @@ public class IrcService extends Service {
                 if (arg.startsWith("#")) sendRaw("NAMES " + arg);
                 break;
             case "311": case "312": case "313": case "317": case "319": case "330": case "378":
-                whoisNick = rest.split(" ")[2];
+                if (all.length > 2) whoisNick = all[2];
                 whoisBuf.append(trail.isEmpty() ? rest : trail).append("\n");
                 break;
             case "318":
@@ -258,7 +316,8 @@ public class IrcService extends Service {
                 whoisBuf.setLength(0);
                 break;
             case "401":
-                if (listener != null) listener.onWhois(rest.split(" ")[2], "No such nick");
+                if (listener != null)
+                    listener.onWhois(all.length > 2 ? all[2] : "", "No such nick");
                 break;
         }
     }
