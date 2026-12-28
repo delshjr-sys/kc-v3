@@ -36,8 +36,9 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        myNick = getSharedPreferences("chat3", MODE_PRIVATE)
-            .getString("nick", "");
+        SharedPreferences sp = getSharedPreferences("chat3", MODE_PRIVATE);
+        myNick = sp.getString("nick", "");
+        current = sp.getString("channel", "#kampung");
         if (IrcService.connected) showChat();
         else showConnect();
     }
@@ -56,12 +57,19 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     }
 
     private TextView footer() {
-        TextView f = tv("Android app version 4.0 by DeL\n"
-            + "\u00A9 2002-2026 KampungChat IRC Network. "
-            + "All rights reserved.", 11, 0xFF7A8494, false);
+        TextView f = tv(MainActivity.FOOTER, 11, 0xFF7A8494, false);
         f.setGravity(Gravity.CENTER);
         f.setPadding(dp(12), dp(8), dp(12), dp(10));
         return f;
+    }
+
+    private GradientDrawable rounded(int color, int radius,
+            int strokeColor) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(color);
+        gd.setCornerRadius(dp(radius));
+        if (strokeColor != 0) gd.setStroke(dp(1), strokeColor);
+        return gd;
     }
 
     private EditText field(String hint, String value) {
@@ -70,45 +78,89 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         e.setHintTextColor(0xFF5A6270);
         e.setText(value);
         e.setTextColor(0xFFFFFFFF);
+        e.setTextSize(17);
         e.setSingleLine(true);
+        e.setPadding(dp(16), dp(14), dp(16), dp(14));
+        e.setBackground(rounded(0xFF000000, 14, 0xFF2A2A2A));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        e.setLayoutParams(lp);
         return e;
+    }
+
+    private TextView label(String s, int topMargin) {
+        TextView t = tv(s, 14, 0xFFB8BDC7, true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(topMargin);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private View spacer(float weight) {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, weight));
+        return v;
     }
 
     private void showConnect() {
         SharedPreferences sp = getSharedPreferences("chat3", MODE_PRIVATE);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF1B1E24);
-        root.setPadding(dp(24), dp(48), dp(24), dp(12));
+        root.setBackgroundColor(0xFF000000);
+        root.setPadding(dp(20), dp(16), dp(20), dp(8));
 
-        root.addView(tv("Chatroom 3", 26, 0xFFFFFFFF, true));
-        TextView sub = tv("Stay connected version", 14, 0xFF9AA3B2, false);
-        sub.setPadding(0, dp(4), 0, dp(28));
-        root.addView(sub);
+        TextView back = tv("\u2190  ROOMS", 17, 0xFFF5A623, true);
+        back.setPadding(0, dp(6), dp(40), dp(6));
+        back.setOnClickListener(v -> finish());
+        root.addView(back);
 
-        root.addView(tv("Nickname", 13, 0xFF9AA3B2, true));
+        root.addView(spacer(0.7f));
+
+        TextView stay = tv("STAY CONNECTED", 14, 0xFFF5A623, true);
+        stay.setGravity(Gravity.CENTER);
+        stay.setLetterSpacing(0.12f);
+        root.addView(stay);
+
+        TextView title = tv("CHATROOM 3", 38, 0xFFFFFFFF, true);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, dp(6), 0, dp(22));
+        root.addView(title);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(20), dp(20), dp(20));
+        card.setBackground(rounded(0xFF111111, 20, 0xFF2A2A2A));
+
+        card.addView(label("Nickname", 0));
         EditText nickEt = field("Your nickname", sp.getString("nick", ""));
-        root.addView(nickEt);
+        card.addView(nickEt);
 
-        TextView pwLabel = tv("NickServ password (optional)",
-            13, 0xFF9AA3B2, true);
-        pwLabel.setPadding(0, dp(18), 0, 0);
-        root.addView(pwLabel);
+        card.addView(label("Channel", 18));
+        EditText chanEt = field("#kampung",
+            sp.getString("channel", "#kampung"));
+        card.addView(chanEt);
+
+        card.addView(label("NickServ password (optional)", 18));
         EditText passEt = field("Leave empty if not registered",
             sp.getString("pass", ""));
         passEt.setInputType(InputType.TYPE_CLASS_TEXT
             | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        root.addView(passEt);
+        card.addView(passEt);
 
         Button connect = new Button(this);
-        connect.setText("Connect");
-        connect.setTextColor(0xFFFFFFFF);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(0xFF2E7D5B); gd.setCornerRadius(dp(10));
-        connect.setBackground(gd);
+        connect.setText("CONNECT");
+        connect.setTextColor(0xFF000000);
+        connect.setTextSize(16);
+        connect.setTypeface(Typeface.DEFAULT_BOLD);
+        connect.setBackground(rounded(0xFFF5A623, 14, 0));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
-        lp.topMargin = dp(28);
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        lp.topMargin = dp(24);
         connect.setLayoutParams(lp);
         connect.setOnClickListener(v -> {
             String nick = nickEt.getText().toString().trim()
@@ -118,23 +170,35 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                     Toast.LENGTH_SHORT).show();
                 return;
             }
+            String chan = chanEt.getText().toString().trim();
+            if (chan.isEmpty()) chan = "#kampung";
+            if (!chan.startsWith("#")) chan = "#" + chan;
             String pass = passEt.getText().toString();
             myNick = nick;
+            current = chan;
             sp.edit().putString("nick", nick)
+                .putString("channel", chan)
                 .putString("pass", pass).apply();
             Intent i = new Intent(this, IrcService.class);
-            i.putExtra("nick", nick); i.putExtra("pass", pass);
+            i.putExtra("nick", nick);
+            i.putExtra("pass", pass);
+            i.putExtra("channel", chan);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
             else startService(i);
             showChat();
             handler.postDelayed(this::attach, 500);
+            if (!chan.equalsIgnoreCase("#kampung")) {
+                String joinChan = chan;
+                handler.postDelayed(() -> {
+                    if (IrcService.instance != null)
+                        IrcService.instance.sendRaw("JOIN " + joinChan);
+                }, 3500);
+            }
         });
-        root.addView(connect);
+        card.addView(connect);
+        root.addView(card);
 
-        View spacer = new View(this);
-        spacer.setLayoutParams(new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        root.addView(spacer);
+        root.addView(spacer(1f));
         root.addView(footer());
         setContentView(root);
     }
@@ -417,8 +481,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         if (m == null) return false;
         for (Map.Entry<String, String> e : m.entrySet())
             if (e.getKey().equalsIgnoreCase(myNick))
-                return "~&@%".contains(e.getValue())
-                    && !e.getValue().isEmpty();
+                return !e.getValue().isEmpty()
+                    && "~&@%".contains(e.getValue());
         return false;
     }
 
@@ -435,8 +499,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         List<String> items = new ArrayList<>(Arrays.asList(
             "PM", "Whois", "Copy hostmask",
             isIgnored ? "Unignore" : "Ignore"));
-        boolean access = hasAccess() && current.startsWith("#");
-        if (access) {
+        if (hasAccess() && current.startsWith("#")) {
             items.add("Kick");
             items.add("Ban");
             items.add("Kick + Ban");
@@ -444,8 +507,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         new AlertDialog.Builder(this).setTitle(nick)
             .setItems(items.toArray(new String[0]), (d, which) -> {
                 if (IrcService.instance == null) return;
-                String pick = items.get(which);
-                switch (pick) {
+                switch (items.get(which)) {
                     case "PM":
                         current = nick;
                         userPanel.setVisibility(View.GONE);
@@ -531,7 +593,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                         && next.contains(
                             "has client certificate fingerprint"))
                     continue;
-                if (next.startsWith(line) && next.length() > line.length())
+                if (next.startsWith(line)
+                        && next.length() > line.length())
                     continue;
             }
             if (!out.isEmpty() && out.get(out.size() - 1).equals(line))
