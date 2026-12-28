@@ -8,6 +8,7 @@ import java.io.*;
 import java.net.*;
 import java.util.*;
 import java.util.concurrent.*;
+import javax.net.ssl.*;
 
 public class IrcService extends Service {
     public static class Line {
@@ -72,14 +73,23 @@ public class IrcService extends Service {
         return START_STICKY;
     }
 
-    private void connectLoop() {
+        private void connectLoop() {
         int delay = 3;
+        String lastError = "";
         while (wantConnected) {
             try {
                 status("Connecting...");
-                socket = new Socket();
-                socket.connect(new InetSocketAddress("irc.kampungchat.org", 6667), 15000);
+                InetAddress addr = null;
+                for (InetAddress a : InetAddress.getAllByName("irc.kampungchat.org")) {
+                    if (a instanceof Inet4Address) { addr = a; break; }
+                }
+                if (addr == null) throw new UnknownHostException("No IPv4 address");
+                SSLSocket ssl = (SSLSocket) SSLSocketFactory.getDefault().createSocket();
+                ssl.connect(new InetSocketAddress(addr, 6697), 15000);
+                ssl.startHandshake();
+                socket = ssl;
                 socket.setSoTimeout(0);
+                delay = 3;
                 BufferedReader in = new BufferedReader(
                     new InputStreamReader(socket.getInputStream(), "UTF-8"));
                 out = new BufferedWriter(
@@ -89,11 +99,12 @@ public class IrcService extends Service {
                 String line;
                 while ((line = in.readLine()) != null) handle(line);
             } catch (Exception e) {
-                status("Disconnected: " + e.getMessage());
+                lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
+                status("Disconnected: " + lastError);
             }
             connected = false;
             if (wantConnected) {
-                status("Reconnecting in " + delay + "s...");
+                status("Reconnecting in " + delay + "s... (" + lastError + ")");
                 try { Thread.sleep(delay * 1000L); } catch (Exception ignored2) {}
                 delay = Math.min(delay * 2, 60);
             }
