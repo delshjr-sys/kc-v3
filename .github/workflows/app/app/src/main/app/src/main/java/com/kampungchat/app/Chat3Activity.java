@@ -5,7 +5,8 @@ import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.os.*;
-import android.text.InputType;
+import android.text.*;
+import android.text.style.ForegroundColorSpan;
 import android.view.*;
 import android.widget.*;
 import java.text.SimpleDateFormat;
@@ -113,7 +114,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         card.addView(tv("Nickname", 13, GREY, true));
-        EditText nickEt = field("Enter your nickname", sp.getString("nick", ""));
+        EditText nickEt = field("Your nickname", sp.getString("nick", ""));
         card.addView(nickEt);
 
         card.addView(tv("Channel", 13, GREY, true));
@@ -191,8 +192,9 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         titleTv = tv(displayName(current), 18, 0xFFFFFFFF, true);
         topicTv = tv("", 12, GREY, false);
         topicTv.setSingleLine(true);
-        topicTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        topicTv.setEllipsize(TextUtils.TruncateAt.END);
         titleBox.addView(titleTv); titleBox.addView(topicTv);
+        titleBox.setOnClickListener(v -> showTopicFull());
         header.addView(titleBox);
 
         Button usersBtn = new Button(this);
@@ -211,7 +213,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         msgBox = new LinearLayout(this);
         msgBox.setOrientation(LinearLayout.VERTICAL);
-        msgBox.setPadding(dp(10), dp(8), dp(10), dp(8));
+        msgBox.setPadding(dp(8), dp(8), dp(8), dp(8));
         scroll.addView(msgBox);
         root.addView(scroll);
 
@@ -263,6 +265,17 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         rebuildDrawer();
     }
 
+    private void showTopicFull() {
+        String topic = IrcService.topics.getOrDefault(current, "");
+        String modes = IrcService.chanModes.getOrDefault(current, "");
+        String body = (modes.isEmpty() ? "" : "Modes: " + modes + "\n\n")
+            + (topic.isEmpty() ? "No topic set" : topic);
+        new AlertDialog.Builder(this)
+            .setTitle(displayName(current))
+            .setMessage(body)
+            .setPositiveButton("OK", null).show();
+    }
+
     private FrameLayout sidePanel(int gravity) {
         FrameLayout p = new FrameLayout(this);
         p.setBackgroundColor(CARD);
@@ -299,59 +312,72 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         } else if (text.startsWith("/msg ")) {
             String[] p = text.substring(5).split(" ", 2);
             if (p.length == 2) IrcService.instance.sendMsg(p[0], p[1]);
+        } else if (text.startsWith("/")) {
+            IrcService.instance.sendRaw(text.substring(1));
         } else if (!current.equals(IrcService.STATUS)) {
             IrcService.instance.sendMsg(current, text);
         }
     }
 
-    private String strip(String s) {
-        return s.replaceAll("\u0003[0-9]{0,2}(,[0-9]{1,2})?", "")
-                .replace("\u0002", "").replace("\u001F", "").replace("\u000F", "");
-    }
-
     private View lineView(IrcService.Line l) {
-        String time = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(l.time));
-        if (l.type.equals("join") || l.type.equals("part") || l.type.equals("quit")
-                || l.type.equals("nick")) {
-            String arrow = l.type.equals("join") ? "→ " : l.type.equals("nick") ? "• " : "← ";
-            TextView t = tv(arrow + l.nick + " " + strip(l.text) + "   " + time,
-                12, 0xFF7A8494, false);
-            t.setPadding(dp(6), dp(3), dp(6), dp(3));
-            return t;
+        String time = "[" + new SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+            .format(new Date(l.time)) + "] ";
+        String body = IrcService.stripCodes(l.text);
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        sb.append(time);
+        sb.setSpan(new ForegroundColorSpan(0xFF7A8494), 0, time.length(),
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int nickStart = sb.length();
+        String prefix = "";
+        Map<String, String> m = IrcService.users.get(l.target);
+        if (m != null && m.containsKey(l.nick)) prefix = m.get(l.nick);
+
+        int bodyColor = 0xFFE8ECF1;
+        switch (l.type) {
+            case "join":
+                sb.append("* ").append(l.nick).append(body);
+                bodyColor = 0xFF81C784;
+                break;
+            case "part": case "quit":
+                sb.append("* ").append(l.nick).append(" ").append(body);
+                bodyColor = 0xFFE57373;
+                break;
+            case "nick":
+                sb.append("* ").append(l.nick).append(" ").append(body);
+                bodyColor = 0xFF9AA3B2;
+                break;
+            case "mode":
+                sb.append("*** ").append(l.nick).append(" ").append(body);
+                bodyColor = 0xFF9AA3B2;
+                break;
+            case "action":
+                sb.append("* ").append(prefix).append(l.nick).append(" ").append(body);
+                bodyColor = 0xFFBA68C8;
+                break;
+            case "notice":
+                sb.append("-").append(l.nick).append("- ").append(body);
+                bodyColor = GOLD;
+                break;
+            default:
+                sb.append("<").append(prefix).append(l.nick).append("> ").append(body);
+                break;
         }
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(dp(2), dp(5), dp(2), dp(5));
-
-        TextView avatar = tv(l.nick.isEmpty() ? "?" :
-            l.nick.substring(0, 1).toUpperCase(), 15, BLACK, true);
-        avatar.setGravity(Gravity.CENTER);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setShape(GradientDrawable.OVAL);
-        gd.setColor(nickColor(l.nick));
-        avatar.setBackground(gd);
-        avatar.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
-        row.addView(avatar);
-
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(10), 0, 0, 0);
-        col.setLayoutParams(new LinearLayout.LayoutParams(0,
-            ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        LinearLayout nameRow = new LinearLayout(this);
-        nameRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView name = tv(l.nick, 14, nickColor(l.nick), true);
-        name.setLayoutParams(new LinearLayout.LayoutParams(0,
-            ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        nameRow.addView(name);
-        nameRow.addView(tv(time, 11, 0xFF5A6270, false));
-        col.addView(nameRow);
-        String body = l.type.equals("action") ? "* " + l.nick + " " + strip(l.text)
-            : strip(l.text);
-        TextView msg = tv(body, 15, l.type.equals("notice") ? GOLD : 0xFFE8ECF1, false);
-        col.addView(msg);
-        row.addView(col);
-        return row;
+        sb.setSpan(new ForegroundColorSpan(bodyColor), nickStart, sb.length(),
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (l.type.equals("msg") || l.type.equals("action")) {
+            int nameEnd = nickStart + (l.type.equals("msg") ? 1 : 2)
+                + prefix.length() + l.nick.length() + (l.type.equals("msg") ? 1 : 0);
+            if (nameEnd <= sb.length())
+                sb.setSpan(new ForegroundColorSpan(nickColor(l.nick)), nickStart, nameEnd,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        TextView t = new TextView(this);
+        t.setText(sb);
+        t.setTextSize(14);
+        t.setTypeface(Typeface.MONOSPACE);
+        t.setPadding(dp(2), dp(3), dp(2), dp(3));
+        t.setTextIsSelectable(true);
+        return t;
     }
 
     private void rebuild() {
@@ -372,8 +398,11 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     }
 
     private void updateTopic() {
-        if (topicTv != null)
-            topicTv.setText(IrcService.topics.getOrDefault(current, ""));
+        if (topicTv == null) return;
+        String modes = IrcService.chanModes.getOrDefault(current, "");
+        String topic = IrcService.topics.getOrDefault(current, "");
+        topicTv.setText(modes.isEmpty() ? topic : "Modes: " + modes
+            + (topic.isEmpty() ? "" : "  •  " + topic));
     }
 
     private void toggleUsers() {
@@ -458,21 +487,11 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             head.setPadding(0, dp(14), 0, dp(6));
             userBox.addView(head);
             for (String name : names) {
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, dp(5), 0, dp(5));
-                TextView avatar = tv(name.substring(0, 1).toUpperCase(), 13, BLACK, true);
-                avatar.setGravity(Gravity.CENTER);
-                GradientDrawable gd = new GradientDrawable();
-                gd.setShape(GradientDrawable.OVAL);
-                gd.setColor(nickColor(name));
-                avatar.setBackground(gd);
-                avatar.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
-                row.addView(avatar);
-                row.addView(tv("  " + prefixes[i] + name, 15, 0xFFE8ECF1, false));
-                row.setOnClickListener(v -> userMenu(name));
-                userBox.addView(row);
+                TextView nt = tv(prefixes[i] + name, 15, nickColor(name), false);
+                nt.setTypeface(Typeface.MONOSPACE);
+                nt.setPadding(dp(4), dp(7), dp(4), dp(7));
+                nt.setOnClickListener(v -> userMenu(name));
+                userBox.addView(nt);
             }
         }
     }
