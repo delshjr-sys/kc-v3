@@ -214,6 +214,11 @@ public class IrcService extends Service {
         return s + "s";
     }
 
+    private long num(String s) {
+        try { return Long.parseLong(s.replace(":", "").trim()); }
+        catch (Exception e) { return 0; }
+    }
+
     private void handle(String raw) {
         if (raw.startsWith("PING")) { sendRaw("PONG" + raw.substring(4)); return; }
         String prefix = "", rest = raw;
@@ -247,8 +252,11 @@ public class IrcService extends Service {
                     sendRaw("PRIVMSG NickServ :IDENTIFY " + pass);
                 sendRaw("JOIN " + channel);
                 break;
-            case "002": case "003": case "004": case "372": case "375": case "376":
+            case "002": case "003": case "004":
                 if (!trail.isEmpty()) addLine(new Line(STATUS, fromNick, trail, "notice"));
+                break;
+            case "372": case "375": case "376":
+                addLine(new Line(STATUS, fromNick, trail, "motd"));
                 break;
             case "433":
                 nick = nick + "_"; myNick = nick;
@@ -275,7 +283,7 @@ public class IrcService extends Service {
                 if (arg.startsWith("#"))
                     addLine(new Line(arg, fromNick, trail, "notice"));
                 else if (fromNick.contains(".") || fromNick.isEmpty())
-                    addLine(new Line(STATUS, fromNick.isEmpty() ? "KampungChat" : fromNick, trail, "notice"));
+                    addLine(new Line(STATUS, fromNick.isEmpty() ? "KampungChat" : fromNick, trail, "motd"));
                 else
                     addLine(new Line(fromNick, fromNick, trail, "notice"));
                 break;
@@ -345,12 +353,13 @@ public class IrcService extends Service {
                 if (all.length > 4)
                     addLine(new Line(all[2], all[3], "set the topic on " +
                         new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-                            .format(new Date(Long.parseLong(all[4]) * 1000)), "mode"));
+                            .format(new Date(num(all[4]) * 1000)), "mode"));
                 break;
             case "324":
                 if (all.length > 3) {
-                    StringBuilder modes = new StringBuilder(all[3]);
-                    for (int i = 4; i < all.length; i++) modes.append(" ").append(all[i]);
+                    StringBuilder modes = new StringBuilder(all[3].replace(":", ""));
+                    for (int i = 4; i < all.length; i++)
+                        modes.append(" ").append(all[i].replace(":", ""));
                     chanModes.put(all[2], modes.toString());
                     if (listener != null) listener.onTopic(all[2], topics.getOrDefault(all[2], ""));
                 }
@@ -373,6 +382,7 @@ public class IrcService extends Service {
             case "MODE": {
                 String modes = rest.substring(cmd.length() + 1 + arg.length()).trim();
                 if (modes.startsWith(":")) modes = modes.substring(1);
+                modes = modes.replace(" :", " ");
                 if (arg.startsWith("#")) {
                     addLine(new Line(arg, fromNick, "sets mode " + modes, "mode"));
                     sendRaw("NAMES " + arg);
@@ -404,10 +414,10 @@ public class IrcService extends Service {
             case "317":
                 if (all.length > 4) {
                     whoisBuf.append(whoisNick).append(" has been idle ")
-                        .append(idleText(Long.parseLong(all[3]))).append("\n");
+                        .append(idleText(num(all[3]))).append("\n");
                     whoisBuf.append(whoisNick).append(" signed on ")
                         .append(new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
-                            .format(new Date(Long.parseLong(all[4]) * 1000))).append("\n");
+                            .format(new Date(num(all[4]) * 1000))).append("\n");
                 }
                 break;
             case "319":
