@@ -663,7 +663,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                             Toast.makeText(this, "Hostmask belum ada, whois dulu",
                                 Toast.LENGTH_SHORT).show();
                         } else {
-                            ClipboardManager cm = (ClipboardManager)
+                                android.content.ClipboardManager cm =
+                                (android.content.ClipboardManager)
                                 getSystemService(CLIPBOARD_SERVICE);
                             cm.setPrimaryClip(ClipData.newPlainText("hostmask",
                                 nick + "!" + mask));
