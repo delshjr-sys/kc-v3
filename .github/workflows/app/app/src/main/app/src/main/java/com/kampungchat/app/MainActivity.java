@@ -23,6 +23,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
+    public static final String FOOTER =
+        "Android app version 4.0 by DeL\n"
+        + "© 2002-2026 KampungChat IRC Network. All rights reserved.";
+
     static final int BLACK = Color.parseColor("#0A0A0A");
     static final int CARD = Color.parseColor("#171717");
     static final int GOLD = Color.parseColor("#F2A81D");
@@ -68,7 +72,7 @@ public class MainActivity extends Activity {
         LinearLayout ht = new LinearLayout(this);
         ht.setOrientation(LinearLayout.VERTICAL);
         ht.setPadding(dp(12), 0, 0, 0);
-        ht.addView(text("KampungChat Network", 20, Color.WHITE, true));
+        ht.addView(text("KampungChat", 20, Color.WHITE, true));
         ht.addView(text("• Malaysian Online Community •", 13, GREY, false));
         header.addView(ht);
         root.addView(header);
@@ -81,7 +85,7 @@ public class MainActivity extends Activity {
         for (View p : pages) { p.setVisibility(View.GONE); content.addView(p); }
 
         // Footer above navigation, all tabs
-        TextView footer = text("App version 3.1 by DeL\n© 2002-2026 KampungChat IRC Network. All rights reserved.", 11, GREY, false);
+        TextView footer = text(FOOTER, 11, GREY, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(dp(8), dp(8), dp(8), dp(8));
         root.addView(divider());
@@ -167,7 +171,7 @@ public class MainActivity extends Activity {
 
         LinearLayout info = card();
         info.addView(label("VISIT OFFICIAL WEBSITE"));
-        TextView it = text("kampungchat info", 22, Color.WHITE, true);
+        TextView it = text("kampungchat.org", 22, Color.WHITE, true);
         it.setPadding(0, dp(8), 0, 0); info.addView(it);
         info.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.kampungchat.org"))));
         l.addView(info);
@@ -196,7 +200,7 @@ public class MainActivity extends Activity {
         chatChooser.setPadding(dp(20), dp(18), dp(20), dp(18));
         chatChooser.addView(label("COMMUNITY CHAT"));
         chatChooser.addView(text("Choose a room", 34, Color.WHITE, true));
-        TextView sub = text("Join a real-time conversation in any official KampungChat room. First timer? Keep personal details out of public chat.", 16, GREY, false);
+        TextView sub = text("Join a real-time conversation in any official KampungChat room. Keep personal details out of public chat.", 16, GREY, false);
         sub.setPadding(0, dp(10), 0, dp(8)); chatChooser.addView(sub);
         chatChooser.addView(roomCard("CHATROOM 1", "Enter the first official room", "https://kampungchat.org/chatroom-1/"));
         chatChooser.addView(roomCard("CHATROOM 2", "Enter the second official room", "https://kampungchat.org/chatroom-2/"));
@@ -205,11 +209,11 @@ public class MainActivity extends Activity {
         c3.addView(label("OTHER OPTIONAL ROOM"));
         TextView c3t = text("CHATROOM 3", 28, Color.WHITE, true);
         c3t.setPadding(0, dp(8), 0, 0); c3.addView(c3t);
-        TextView c3d = text("Native version, stays connected when you switch apps   →", 15, GREY, false);
+        TextView c3d = text("Native version, stays online when you switch apps   →", 15, GREY, false);
         c3d.setPadding(0, dp(8), 0, 0); c3.addView(c3d);
         c3.setOnClickListener(v -> startActivity(new Intent(this, Chat3Activity.class)));
         chatChooser.addView(c3);
-        
+
         sv.addView(chatChooser);
         f.addView(sv);
 
