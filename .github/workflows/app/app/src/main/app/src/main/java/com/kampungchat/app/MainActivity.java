@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
         LinearLayout ht = new LinearLayout(this);
         ht.setOrientation(LinearLayout.VERTICAL);
         ht.setPadding(dp(12), 0, 0, 0);
-        ht.addView(text("KampungChat", 20, Color.WHITE, true));
+        ht.addView(text("KampungChat Network", 20, Color.WHITE, true));
         ht.addView(text("• Malaysian Online Community •", 13, GREY, false));
         header.addView(ht);
         root.addView(header);
@@ -167,7 +167,7 @@ public class MainActivity extends Activity {
 
         LinearLayout info = card();
         info.addView(label("VISIT OFFICIAL WEBSITE"));
-        TextView it = text("kampungchat.org", 22, Color.WHITE, true);
+        TextView it = text("kampungchat info", 22, Color.WHITE, true);
         it.setPadding(0, dp(8), 0, 0); info.addView(it);
         info.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.kampungchat.org"))));
         l.addView(info);
@@ -196,13 +196,13 @@ public class MainActivity extends Activity {
         chatChooser.setPadding(dp(20), dp(18), dp(20), dp(18));
         chatChooser.addView(label("COMMUNITY CHAT"));
         chatChooser.addView(text("Choose a room", 34, Color.WHITE, true));
-        TextView sub = text("Join a real-time conversation in any official KampungChat room.", 16, GREY, false);
+        TextView sub = text("Join a real-time conversation in any official KampungChat room. First timer? Keep personal details out of public chat.", 16, GREY, false);
         sub.setPadding(0, dp(10), 0, dp(8)); chatChooser.addView(sub);
         chatChooser.addView(roomCard("CHATROOM 1", "Enter the first official room", "https://kampungchat.org/chatroom-1/"));
         chatChooser.addView(roomCard("CHATROOM 2", "Enter the second official room", "https://kampungchat.org/chatroom-2/"));
 
         LinearLayout c3 = card();
-        c3.addView(label("STAY CONNECTED"));
+        c3.addView(label("OTHER OPTIONAL ROOM"));
         TextView c3t = text("CHATROOM 3", 28, Color.WHITE, true);
         c3t.setPadding(0, dp(8), 0, 0); c3.addView(c3t);
         TextView c3d = text("Native version, stays connected when you switch apps   →", 15, GREY, false);
