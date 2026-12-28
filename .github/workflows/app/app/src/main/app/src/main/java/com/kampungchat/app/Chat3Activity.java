@@ -119,7 +119,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         card.addView(tv("Nickname", 13, GREY, true));
-        EditText nickEt = field("Your nickname", sp.getString("nick", ""));
+        EditText nickEt = field("Enter your nick", sp.getString("nick", ""));
         card.addView(nickEt);
 
         card.addView(tv("Channel", 13, GREY, true));
