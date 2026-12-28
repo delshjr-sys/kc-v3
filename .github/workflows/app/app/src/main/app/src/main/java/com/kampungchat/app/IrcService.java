@@ -33,6 +33,7 @@ public class IrcService extends Service {
     public static final Map<String, Map<String, String>> users = new HashMap<>();
     public static final Map<String, String> topics = new HashMap<>();
     public static final Map<String, String> chanModes = new HashMap<>();
+    public static final Map<String, String> masks = new HashMap<>();
     public static final Set<String> ignored = new HashSet<>();
     public static String myNick = "";
     public static boolean connected = false;
@@ -44,6 +45,7 @@ public class IrcService extends Service {
     private boolean wantConnected = false;
     private final StringBuilder whoisBuf = new StringBuilder();
     private String whoisNick = "";
+    private boolean whoisAway = false;
     private final ExecutorService sender = Executors.newSingleThreadExecutor();
     private int notifId = 100;
 
@@ -68,11 +70,16 @@ public class IrcService extends Service {
             alert.enableVibration(true);
             nm.createNotificationChannel(alert);
         }
+        Intent openApp = new Intent(this, Chat3Activity.class);
+        openApp.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent openPi = PendingIntent.getActivity(this, 1, openApp,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(this, "irc") : new Notification.Builder(this);
         Notification n = b.setContentTitle("KampungChat")
             .setContentText("Chatroom 3 connected")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentIntent(openPi)
             .setOngoing(true).build();
         if (Build.VERSION.SDK_INT >= 34)
             startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
@@ -235,6 +242,7 @@ public class IrcService extends Service {
             host = prefix.substring(prefix.indexOf('@') + 1);
         }
         String mask = ident.isEmpty() ? "" : " (" + ident + "@" + host + ")";
+        if (!ident.isEmpty()) masks.put(fromNick.toLowerCase(), ident + "@" + host);
         String[] parts = rest.split(" ", 3);
         String cmd = parts[0];
         String arg = parts.length > 1 ? parts[1] : "";
@@ -313,7 +321,7 @@ public class IrcService extends Service {
                 Map<String, String> m = users.get(arg);
                 if (m != null) m.remove(kicked);
                 addLine(new Line(arg, fromNick,
-                    "kicked " + kicked + (trail.isEmpty() ? "" : " [" + trail + "]"), "part"));
+                    "kicked " + kicked + (trail.isEmpty() ? "" : " [" + trail + "]"), "kick"));
                 if (listener != null) listener.onUsers(arg);
                 break;
             }
@@ -384,7 +392,8 @@ public class IrcService extends Service {
                 if (modes.startsWith(":")) modes = modes.substring(1);
                 modes = modes.replace(" :", " ");
                 if (arg.startsWith("#")) {
-                    addLine(new Line(arg, fromNick, "sets mode " + modes, "mode"));
+                    addLine(new Line(arg, fromNick, "sets mode " + modes,
+                        modes.contains("+b") ? "ban" : "mode"));
                     sendRaw("NAMES " + arg);
                     sendRaw("MODE " + arg);
                 } else {
@@ -394,6 +403,7 @@ public class IrcService extends Service {
             }
             case "301":
                 if (all.length > 2) whoisNick = all[2];
+                whoisAway = true;
                 whoisBuf.append(whoisNick).append(" is away: ").append(trail).append("\n");
                 break;
             case "311":
@@ -442,11 +452,20 @@ public class IrcService extends Service {
             case "671":
                 whoisBuf.append(whoisNick).append(" ").append(trail).append("\n");
                 break;
+            case "276":
+                whoisBuf.append(whoisNick).append(" has client certificate fingerprint ")
+                    .append(trail).append("\n");
+                break;
+            case "275": case "310": case "320": case "335": case "379":
+                whoisBuf.append(whoisNick).append(" ").append(trail).append("\n");
+                break;
             case "318": {
                 String info = whoisBuf.toString();
                 if (listener != null) listener.onWhois(whoisNick,
-                    whoisNick + " is online\n" + info + "End of /WHOIS list.");
+                    whoisNick + (whoisAway ? " is away" : " is online")
+                    + "\n" + info + "End of /WHOIS list.");
                 whoisBuf.setLength(0);
+                whoisAway = false;
                 break;
             }
             case "401":
@@ -454,6 +473,7 @@ public class IrcService extends Service {
                     listener.onWhois(all.length > 2 ? all[2] : "",
                         (all.length > 2 ? all[2] : "") + " is offline / no such nick");
                 whoisBuf.setLength(0);
+                whoisAway = false;
                 break;
         }
     }
