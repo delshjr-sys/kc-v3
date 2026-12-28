@@ -20,6 +20,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     private FrameLayout userPanel, drawerPanel;
     private String current = "#kampung";
     private boolean whoisAsInfo = false;
+    private final Map<String, Integer> unread = new HashMap<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final int[] palette = {0xFF4FC3F7,0xFF81C784,0xFFFFB74D,0xFFE57373,
         0xFFBA68C8,0xFF4DB6AC,0xFFFFF176,0xFFF06292,0xFF90A4AE,0xFFAED581};
@@ -300,6 +301,9 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             if (!ch.startsWith("#")) ch = "#" + ch;
             IrcService.instance.sendRaw("JOIN " + ch);
             current = ch; refreshHeader(); rebuild(); rebuildDrawer();
+        } else if (text.startsWith("/part")) {
+            String ch = text.length() > 6 ? text.substring(6).trim() : current;
+            if (ch.startsWith("#")) closeBuffer(ch);
         } else if (text.startsWith("/me ")) {
             if (!current.equals(IrcService.STATUS))
                 IrcService.instance.sendRaw("PRIVMSG " + current + " :\u0001ACTION "
@@ -320,6 +324,16 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     }
 
     private View lineView(IrcService.Line l) {
+        if (l.type.equals("motd")) {
+            TextView t = new TextView(this);
+            t.setText(IrcService.stripCodes(l.text));
+            t.setTextSize(12);
+            t.setTextColor(0xFFE8ECF1);
+            t.setTypeface(Typeface.MONOSPACE);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(2), dp(1), dp(2), dp(1));
+            return t;
+        }
         String time = "[" + new SimpleDateFormat("HH:mm:ss", Locale.getDefault())
             .format(new Date(l.time)) + "] ";
         String body = IrcService.stripCodes(l.text);
@@ -355,7 +369,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                 bodyColor = 0xFFBA68C8;
                 break;
             case "notice":
-                sb.append("-").append(l.nick).append("- ").append(body);
+                if (l.target.equals(IrcService.STATUS)) sb.append("*** ").append(body);
+                else sb.append("-").append(l.nick).append("- ").append(body);
                 bodyColor = GOLD;
                 break;
             default:
@@ -425,8 +440,24 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
 
     private void switchTo(String target) {
         current = target;
+        unread.remove(target);
         drawerPanel.setVisibility(View.GONE);
         refreshHeader(); rebuild(); rebuildUsers(); rebuildDrawer();
+    }
+
+    private void closeBuffer(String target) {
+        if (target.startsWith("#") && IrcService.instance != null)
+            IrcService.instance.sendRaw("PART " + target + " :KampungChat Android");
+        synchronized (IrcService.buffers) { IrcService.buffers.remove(target); }
+        IrcService.users.remove(target);
+        IrcService.topics.remove(target);
+        IrcService.chanModes.remove(target);
+        unread.remove(target);
+        if (current.equals(target)) {
+            current = IrcService.STATUS;
+            refreshHeader(); rebuild(); rebuildUsers();
+        }
+        rebuildDrawer();
     }
 
     private void rebuildDrawer() {
@@ -462,11 +493,33 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     }
 
     private View drawerItem(String label, String target, boolean bold) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = tv(label, 16, target.equals(current) ? GOLD : 0xFFFFFFFF,
             bold || target.equals(current));
         t.setPadding(dp(6), dp(10), dp(6), dp(10));
+        t.setLayoutParams(new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         t.setOnClickListener(v -> switchTo(target));
-        return t;
+        row.addView(t);
+        int count = unread.getOrDefault(target, 0);
+        if (count > 0) {
+            TextView badge = tv(String.valueOf(count), 12, 0xFFFFFFFF, true);
+            badge.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xFFC62828); bg.setCornerRadius(dp(10));
+            badge.setBackground(bg);
+            badge.setPadding(dp(8), dp(2), dp(8), dp(2));
+            row.addView(badge);
+        }
+        if (!target.equals(IrcService.STATUS)) {
+            TextView x = tv("✕", 16, GREY, false);
+            x.setPadding(dp(12), dp(10), dp(6), dp(10));
+            x.setOnClickListener(v -> closeBuffer(target));
+            row.addView(x);
+        }
+        return row;
     }
 
     private void rebuildUsers() {
@@ -531,6 +584,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             if (l.target.equals(current)) {
                 msgBox.addView(lineView(l));
                 scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+            } else if (l.type.equals("msg") || l.type.equals("notice")) {
+                unread.put(l.target, unread.getOrDefault(l.target, 0) + 1);
             }
             if (drawerPanel != null && drawerPanel.getVisibility() == View.VISIBLE)
                 rebuildDrawer();
