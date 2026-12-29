@@ -278,7 +278,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         panel.setBackgroundColor(0xFF23272F);
         panel.setElevation(dp(8));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-            dp(190), ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(150), ViewGroup.LayoutParams.MATCH_PARENT,
             left ? Gravity.START : Gravity.END);
         lp.topMargin = dp(44);
         panel.setLayoutParams(lp);
@@ -487,7 +487,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         ScrollView us = new ScrollView(this);
         userBox = new LinearLayout(this);
         userBox.setOrientation(LinearLayout.VERTICAL);
-        userBox.setPadding(dp(14), dp(14), dp(14), dp(14));
+        userBox.setPadding(dp(10), dp(8), dp(10), dp(8));
         us.addView(userBox);
         userPanel.addView(us);
         chatFrame.addView(userPanel);
@@ -504,10 +504,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         rebuildUsers();
         rebuildBuffers();
         if (IrcService.instance != null
-                && current.startsWith("#")) {
+                && current.startsWith("#"))
             IrcService.instance.sendRaw("MODE " + current);
-            IrcService.instance.sendRaw("TOPIC " + current);
-        }
     }
 
     private void send() {
@@ -781,10 +779,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         stickBottom = true;
         refreshHeader(); rebuild(); rebuildUsers(); rebuildBuffers();
         if (IrcService.instance != null
-                && current.startsWith("#")) {
+                && current.startsWith("#"))
             IrcService.instance.sendRaw("MODE " + current);
-            IrcService.instance.sendRaw("TOPIC " + current);
-        }
     }
 
     private void closeBuffer(String name) {
@@ -1028,12 +1024,12 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
             TextView head = tv(labels[i] + " - " + names.size(),
                 12, colors[i], true);
-            head.setPadding(0, dp(14), 0, dp(6));
+            head.setPadding(0, dp(8), 0, dp(2));
             userBox.addView(head);
             for (String name : names) {
                 TextView nt = tv(prefixes[i] + name,
-                    15, nickColor(name), false);
-                nt.setPadding(0, dp(6), 0, dp(6));
+                    14, nickColor(name), false);
+                nt.setPadding(0, dp(3), 0, dp(3));
                 nt.setOnClickListener(v -> userMenu(name));
                 userBox.addView(nt);
             }
@@ -1072,17 +1068,28 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             items.add("Ban");
             items.add("Kick + Ban");
         }
-        new AlertDialog.Builder(this).setTitle(nick)
-            .setItems(items.toArray(new String[0]), (d, which) -> {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(4), dp(4), dp(4), dp(4));
+        sv.addView(box);
+        AlertDialog dlg = new AlertDialog.Builder(this)
+            .setTitle(nick).setView(sv).create();
+        for (String item : items) {
+            TextView row = tv(item, 15, 0xFFE8ECF1, false);
+            row.setPadding(dp(20), dp(9), dp(20), dp(9));
+            row.setOnClickListener(v -> {
+                dlg.dismiss();
                 if (IrcService.instance == null) return;
-                switch (items.get(which)) {
+                switch (item) {
                     case "PM": switchTo(nick); break;
                     case "Whois":
                         whoisAsInfo = false;
                         IrcService.instance.sendRaw("WHOIS " + nick);
                         break;
                     case "Copy hostmask": {
-                        String hm = IrcService.masks.get(nick.toLowerCase());
+                        String hm = IrcService.masks
+                            .get(nick.toLowerCase());
                         String text = hm != null
                             ? nick + "!" + hm : nick + "!*@*";
                         android.content.ClipboardManager cm =
@@ -1135,7 +1142,10 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                             "KICK " + current + " " + nick);
                         break;
                 }
-            }).show();
+            });
+            box.addView(row);
+        }
+        dlg.show();
     }
 
     private String cleanWhois(String info) {
