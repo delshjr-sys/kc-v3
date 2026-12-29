@@ -503,6 +503,11 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         rebuild();
         rebuildUsers();
         rebuildBuffers();
+        if (IrcService.instance != null
+                && current.startsWith("#")) {
+            IrcService.instance.sendRaw("MODE " + current);
+            IrcService.instance.sendRaw("TOPIC " + current);
+        }
     }
 
     private void send() {
@@ -737,13 +742,26 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     }
 
     private void updateTopic() {
-        if (topicTv != null)
-            topicTv.setText(IrcService.topics.getOrDefault(current, ""));
+        if (topicTv == null) return;
+        String topic = IrcService.topics
+            .getOrDefault(current, "");
+        String modes = IrcService.chanModes
+            .getOrDefault(current, "");
+        if (!modes.isEmpty())
+            topic = topic.isEmpty()
+                ? "Modes: " + modes
+                : "Modes: " + modes + " \u2022 " + topic;
+        topicTv.setText(topic);
     }
 
     private void showTopic() {
         String topic = strip(
             IrcService.topics.getOrDefault(current, "")).trim();
+        String modes = IrcService.chanModes
+            .getOrDefault(current, "");
+        if (!modes.isEmpty())
+            topic = "Modes: " + modes
+                + (topic.isEmpty() ? "" : "\n\n" + topic);
         new AlertDialog.Builder(this)
             .setTitle(current)
             .setMessage(topic.isEmpty() ? "No topic" : topic)
@@ -770,6 +788,11 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         updateSelectBar();
         stickBottom = true;
         refreshHeader(); rebuild(); rebuildUsers(); rebuildBuffers();
+        if (IrcService.instance != null
+                && current.startsWith("#")) {
+            IrcService.instance.sendRaw("MODE " + current);
+            IrcService.instance.sendRaw("TOPIC " + current);
+        }
     }
 
     private void closeBuffer(String name) {
@@ -1029,7 +1052,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         Map<String, String> m = IrcService.users.get(current);
         if (m == null) return false;
         for (Map.Entry<String, String> e : m.entrySet())
-            if (e.getKey().equalsIgnoreCase(myNick))
+            if (e.getKey().equalsIgnoreCase(IrcService.myNick))
                 return !e.getValue().isEmpty()
                     && "~&@%".contains(e.getValue());
         return false;
@@ -1041,7 +1064,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             return "*!*@" + hm.substring(hm.indexOf('@') + 1);
         return nick + "!*@*";
     }
-    
+
     private void userMenu(String nick) {
         boolean isIgnored =
             IrcService.ignored.contains(nick.toLowerCase());
