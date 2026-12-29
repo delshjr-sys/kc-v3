@@ -9,6 +9,7 @@ import java.net.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.regex.*;
 import javax.net.ssl.*;
 
 public class IrcService extends Service {
@@ -170,6 +171,12 @@ public class IrcService extends Service {
         addLine(new Line(target, myNick, text, "msg"));
     }
 
+    public void sendAction(String target, String text) {
+        sendRaw("PRIVMSG " + target
+            + " :\u0001ACTION " + text + "\u0001");
+        addLine(new Line(target, myNick, text, "action"));
+    }
+
     public void disconnect() {
         wantConnected = false;
         sendRaw("QUIT :KampungChat Android");
@@ -233,6 +240,15 @@ public class IrcService extends Service {
         String s = n.toLowerCase();
         return s.endsWith("serv") || s.equals("global")
             || s.equals("kampungchat") || n.contains(".");
+    }
+
+    private boolean mentionsMe(String text) {
+        if (myNick == null || myNick.isEmpty()) return false;
+        Pattern p = Pattern.compile(
+            "(?i)(?<![A-Za-z0-9_\\[\\]\\\\`^{|}-])"
+            + Pattern.quote(myNick)
+            + "(?![A-Za-z0-9_\\[\\]\\\\`^{|}-])");
+        return p.matcher(stripCodes(text)).find();
     }
 
     private void applyMode(String ch, String modes) {
@@ -299,6 +315,7 @@ public class IrcService extends Service {
         String[] parts = rest.split(" ", 3);
         String cmd = parts[0];
         String arg = parts.length > 1 ? parts[1] : "";
+        if (arg.startsWith(":")) arg = arg.substring(1);
         String trail = "";
         int ci = rest.indexOf(" :");
         if (ci >= 0) trail = rest.substring(ci + 2);
@@ -337,7 +354,7 @@ public class IrcService extends Service {
                 if (!fromNick.equalsIgnoreCase(myNick)) {
                     if (!isChan && !isServiceNick(fromNick))
                         notifyMsg(fromNick, stripCodes(text));
-                    else if (isChan && text.toLowerCase().contains(myNick.toLowerCase()))
+                    else if (isChan && mentionsMe(text))
                         notifyMsg(fromNick + " in " + arg, stripCodes(text));
                 }
                 break;
@@ -369,8 +386,9 @@ public class IrcService extends Service {
             case "PART": {
                 Map<String, String> m = users.get(arg);
                 if (m != null) m.remove(fromNick);
+                String reason = trail.equals(arg) ? "" : trail;
                 addLine(new Line(arg, fromNick,
-                    mask + " has left " + arg + (trail.isEmpty() ? "" : " [" + trail + "]"), "part"));
+                    mask + " has left " + arg + (reason.isEmpty() ? "" : " [" + reason + "]"), "part"));
                 if (listener != null) listener.onUsers(arg);
                 break;
             }
