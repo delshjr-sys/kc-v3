@@ -20,6 +20,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     private LinearLayout userBox, bufferBox, selectBar;
     private TextView selectTv;
     private FrameLayout userPanel, bufferPanel;
+    private Button usersBtn, menuBtn;
     private String current = "#kampung";
     private String myNick = "";
     private boolean whoisAsInfo = false;
@@ -279,7 +280,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
             dp(190), ViewGroup.LayoutParams.MATCH_PARENT,
             left ? Gravity.START : Gravity.END);
-        lp.topMargin = dp(68);
+        lp.topMargin = dp(44);
         panel.setLayoutParams(lp);
         panel.setVisibility(View.GONE);
         return panel;
@@ -291,11 +292,11 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFF000000);
-        root.setPadding(dp(16), 0, dp(16), 0);
+        root.setPadding(dp(6), 0, dp(6), 0);
         root.addView(appHeader());
         root.addView(divider());
-        TextView back = tv("\u2190  ROOMS", 17, 0xFFF5A623, true);
-        back.setPadding(0, dp(12), dp(40), dp(10));
+        TextView back = tv("\u2190  ROOMS", 13, 0xFFF5A623, true);
+        back.setPadding(0, dp(6), dp(40), dp(4));
         back.setOnClickListener(v -> {
             Intent intent = new Intent(this, MainActivity.class);
             intent.putExtra("tab", 1);
@@ -317,7 +318,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackgroundColor(0xFF23272F);
-        header.setPadding(dp(12), dp(10), dp(8), dp(10));
+        header.setPadding(dp(6), dp(2), dp(2), dp(2));
         FrameLayout buffersWrap = new FrameLayout(this);
         Button buffersBtn = new Button(this);
         buffersBtn.setText("\u2630");
@@ -337,18 +338,41 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         titleBox.setOrientation(LinearLayout.VERTICAL);
         titleBox.setLayoutParams(new LinearLayout.LayoutParams(0,
             ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        titleTv = tv(current, 18, 0xFFFFFFFF, true);
-        topicTv = tv("", 12, 0xFF9AA3B2, false);
+        titleTv = tv(current, 16, 0xFFFFFFFF, true);
+        topicTv = tv("", 11, 0xFF9AA3B2, false);
         topicTv.setSingleLine(true);
         topicTv.setEllipsize(TextUtils.TruncateAt.END);
         titleBox.addView(titleTv); titleBox.addView(topicTv);
         titleBox.setOnClickListener(v -> showTopic());
         header.addView(titleBox);
-        Button usersBtn = new Button(this);
+        usersBtn = new Button(this);
         usersBtn.setText("\uD83D\uDC65");
         usersBtn.setBackgroundColor(Color.TRANSPARENT);
         usersBtn.setOnClickListener(v -> toggleUsers());
         header.addView(usersBtn);
+        menuBtn = new Button(this);
+        menuBtn.setText("\u22EE");
+        menuBtn.setTextColor(0xFFFFFFFF);
+        menuBtn.setTextSize(20);
+        menuBtn.setBackgroundColor(Color.TRANSPARENT);
+        menuBtn.setOnClickListener(v -> channelMenu());
+        header.addView(menuBtn);
+        buffersBtn.setMinHeight(0);
+        buffersBtn.setMinimumHeight(0);
+        buffersBtn.setMinWidth(dp(40));
+        buffersBtn.setMinimumWidth(dp(40));
+        buffersBtn.setPadding(0, dp(4), 0, dp(4));
+        usersBtn.setMinHeight(0);
+        usersBtn.setMinimumHeight(0);
+        usersBtn.setMinWidth(dp(40));
+        usersBtn.setMinimumWidth(dp(40));
+        usersBtn.setPadding(0, dp(4), 0, dp(4));
+        menuBtn.setMinHeight(0);
+        menuBtn.setMinimumHeight(0);
+        menuBtn.setMinWidth(dp(36));
+        menuBtn.setMinimumWidth(dp(36));
+        menuBtn.setPadding(0, dp(4), 0, dp(4));
+        updateHeaderButtons();
         chatCol.addView(header);
         statusTv = tv(IrcService.connected ? "" : "Connecting...",
             12, 0xFFFFB74D, false);
@@ -384,7 +408,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         chatTv.setTextSize(14);
         chatTv.setTextColor(0xFFE8ECF1);
         chatTv.setTypeface(Typeface.MONOSPACE);
-        chatTv.setPadding(dp(10), dp(8), dp(10), dp(8));
+        chatTv.setPadding(dp(4), dp(6), dp(4), dp(6));
         chatTv.setLayoutParams(new ScrollView.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -421,7 +445,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
         inputRow.setBackgroundColor(0xFF23272F);
-        inputRow.setPadding(dp(10), dp(6), dp(6), dp(6));
+        inputRow.setPadding(dp(10), dp(0), dp(2), dp(0));
         input = new EditText(this);
         input.setHint("Message " + current);
         input.setHintTextColor(0xFF5A6270);
@@ -435,12 +459,20 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             send(); return true;
         });
         inputRow.addView(input);
+        input.setPadding(dp(4), dp(8), dp(4), dp(8));
+        input.setMinHeight(0);
+        input.setMinimumHeight(0);
         Button sendBtn = new Button(this);
         sendBtn.setText("\u27A4");
         sendBtn.setTextColor(0xFF4FC3F7);
         sendBtn.setBackgroundColor(Color.TRANSPARENT);
         sendBtn.setOnClickListener(v -> send());
         inputRow.addView(sendBtn);
+        sendBtn.setMinHeight(0);
+        sendBtn.setMinimumHeight(0);
+        sendBtn.setMinWidth(dp(44));
+        sendBtn.setMinimumWidth(dp(44));
+        sendBtn.setPadding(0, dp(8), 0, dp(8));
         chatCol.addView(inputRow);
         chatFrame.addView(chatCol);
         bufferPanel = sidePanel(true);
@@ -690,10 +722,18 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         clearSelection();
     }
 
+    private void updateHeaderButtons() {
+        int vis = current.startsWith("#")
+            ? View.VISIBLE : View.GONE;
+        if (usersBtn != null) usersBtn.setVisibility(vis);
+        if (menuBtn != null) menuBtn.setVisibility(vis);
+    }
+
     private void refreshHeader() {
         titleTv.setText(current);
         input.setHint("Message " + current);
         updateTopic();
+        updateHeaderButtons();
     }
 
     private void updateTopic() {
@@ -759,6 +799,84 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             refreshHeader(); rebuild(); rebuildUsers();
         }
         rebuildBuffers();
+    }
+
+    private void channelMenu() {
+        String[] items = {"Unban"};
+        new AlertDialog.Builder(this).setTitle(current)
+            .setItems(items, (d, which) -> {
+                if (IrcService.instance == null) return;
+                IrcService.banLists.put(current, new ArrayList<>());
+                IrcService.instance.sendRaw(
+                    "MODE " + current + " +b");
+                Toast.makeText(this, "Loading ban list...",
+                    Toast.LENGTH_SHORT).show();
+            }).show();
+    }
+
+    private String timeAgo(long ts) {
+        long diff = System.currentTimeMillis() / 1000 - ts;
+        if (diff < 60) return "just now";
+        if (diff < 3600) {
+            long m = diff / 60;
+            return m + (m == 1 ? " minute ago" : " minutes ago");
+        }
+        if (diff < 86400) {
+            long h = diff / 3600;
+            return h + (h == 1 ? " hour ago" : " hours ago");
+        }
+        long d = diff / 86400;
+        return d + (d == 1 ? " day ago" : " days ago");
+    }
+
+    private void showBanList(String ch) {
+        List<String[]> list = IrcService.banLists
+            .getOrDefault(ch, new ArrayList<>());
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+        if (list.isEmpty())
+            box.addView(tv("No bans", 15, 0xFF9AA3B2, false));
+        for (String[] e : list) {
+            String mask = e[0];
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(10), 0, dp(10));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            texts.addView(tv(mask, 16, 0xFFFFFFFF, false));
+            long ts = 0;
+            try { ts = Long.parseLong(e[2]); }
+            catch (Exception ignored) {}
+            TextView sub = tv("Set " + timeAgo(ts)
+                + " by " + e[1], 13, 0xFF9AA3B2, false);
+            sub.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
+            texts.addView(sub);
+            row.addView(texts);
+            TextView x = tv("\u00D7", 26, 0xFFE57373, false);
+            x.setGravity(Gravity.CENTER);
+            x.setPadding(dp(14), dp(6), dp(6), dp(6));
+            x.setOnClickListener(v -> {
+                if (IrcService.instance != null)
+                    IrcService.instance.sendRaw(
+                        "MODE " + ch + " -b " + mask);
+                row.setVisibility(View.GONE);
+                Toast.makeText(this, "Unbanned " + mask,
+                    Toast.LENGTH_SHORT).show();
+            });
+            row.addView(x);
+            box.addView(row);
+        }
+        sv.addView(box);
+        new AlertDialog.Builder(this)
+            .setTitle("Ban list for " + ch)
+            .setView(sv)
+            .setPositiveButton("CLOSE", null)
+            .show();
     }
 
     private void toggleBuffers() {
@@ -1096,6 +1214,9 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     }
     @Override public void onTopic(String ch, String topic) {
         runOnUiThread(() -> { if (ch.equals(current)) updateTopic(); });
+    }
+    @Override public void onBanList(String ch) {
+        runOnUiThread(() -> showBanList(ch));
     }
     @Override public void onStatus(String s) {
         runOnUiThread(() -> {
