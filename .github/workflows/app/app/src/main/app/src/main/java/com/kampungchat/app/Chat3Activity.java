@@ -17,10 +17,11 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     private ScrollView scroll;
     private TextView chatTv, titleTv, topicTv, statusTv, mentionDot;
     private EditText input;
-    private LinearLayout userBox, bufferBox, selectBar;
+    private LinearLayout userBox, bufferBox, selectBar, suggestBar;
     private TextView selectTv;
     private FrameLayout userPanel, bufferPanel;
     private Button usersBtn, menuBtn;
+    private AlertDialog topicDlg;
     private String current = "#kampung";
     private String myNick = "";
     private boolean whoisAsInfo = false;
@@ -441,6 +442,12 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                     - (scroll.getHeight() + y) < dp(80);
         });
         chatCol.addView(scroll);
+        suggestBar = new LinearLayout(this);
+        suggestBar.setOrientation(LinearLayout.HORIZONTAL);
+        suggestBar.setBackgroundColor(0xFF1A1D24);
+        suggestBar.setPadding(dp(8), dp(4), dp(8), dp(4));
+        suggestBar.setVisibility(View.GONE);
+        chatCol.addView(suggestBar);
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -457,6 +464,15 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         input.setOnEditorActionListener((v, actionId, event) -> {
             send(); return true;
+        });
+        input.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s,
+                    int a, int b, int c) {}
+            public void onTextChanged(CharSequence s,
+                    int a, int b, int c) {}
+            public void afterTextChanged(Editable s) {
+                updateSuggestions();
+            }
         });
         inputRow.addView(input);
         input.setPadding(dp(4), dp(8), dp(4), dp(8));
@@ -508,10 +524,67 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             IrcService.instance.sendRaw("MODE " + current);
     }
 
+    private void updateSuggestions() {
+        if (suggestBar == null || input == null) return;
+        suggestBar.removeAllViews();
+        String text = input.getText().toString();
+        int cursor = input.getSelectionStart();
+        if (cursor < 0) cursor = text.length();
+        if (cursor > text.length()) cursor = text.length();
+        String before = text.substring(0, cursor);
+        int at = before.lastIndexOf('@');
+        Map<String, String> m = IrcService.users.get(current);
+        if (at < 0 || m == null
+                || before.substring(at).contains(" ")) {
+            suggestBar.setVisibility(View.GONE);
+            return;
+        }
+        String partial = before.substring(at + 1).toLowerCase();
+        List<String> matches = new ArrayList<>();
+        for (String name : m.keySet())
+            if (name.toLowerCase().startsWith(partial)
+                    && !name.equalsIgnoreCase(myNick)
+                    && !name.equalsIgnoreCase(IrcService.myNick))
+                matches.add(name);
+        Collections.sort(matches, String.CASE_INSENSITIVE_ORDER);
+        if (matches.isEmpty()) {
+            suggestBar.setVisibility(View.GONE);
+            return;
+        }
+        for (String name : matches.subList(0,
+                Math.min(6, matches.size()))) {
+            TextView chip = tv(name, 14, nickColor(name), false);
+            chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+            chip.setBackground(rounded(0xFF23272F, 14, 0));
+            LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(6);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                String t = input.getText().toString();
+                int cur = input.getSelectionStart();
+                if (cur < 0) cur = t.length();
+                int a = t.substring(0, cur).lastIndexOf('@');
+                if (a < 0) return;
+                String insert = name + (a == 0 ? ": " : " ");
+                String nt = t.substring(0, a) + insert
+                    + t.substring(cur);
+                input.setText(nt);
+                input.setSelection(a + insert.length());
+            });
+            suggestBar.addView(chip);
+        }
+        suggestBar.setVisibility(View.VISIBLE);
+    }
+
     private void send() {
         String text = input.getText().toString().trim();
         if (text.isEmpty() || IrcService.instance == null) return;
         input.setText("");
+        if (suggestBar != null)
+            suggestBar.setVisibility(View.GONE);
         if (text.startsWith("/join ")) {
             String ch = text.substring(6).trim();
             IrcService.instance.sendRaw("JOIN " + ch);
@@ -531,6 +604,46 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         } else if (text.startsWith("/msg ")) {
             String[] p = text.substring(5).split(" ", 2);
             if (p.length == 2) IrcService.instance.sendMsg(p[0], p[1]);
+        } else if (text.startsWith("/ns ")) {
+            IrcService.instance.sendRaw(
+                "PRIVMSG NickServ :" + text.substring(4));
+        } else if (text.startsWith("/cs ")) {
+            IrcService.instance.sendRaw(
+                "PRIVMSG ChanServ :" + text.substring(4));
+        } else if (text.startsWith("/ms ")) {
+            IrcService.instance.sendRaw(
+                "PRIVMSG MemoServ :" + text.substring(4));
+        } else if (text.startsWith("/os ")) {
+            IrcService.instance.sendRaw(
+                "PRIVMSG OperServ :" + text.substring(4));
+        } else if (text.startsWith("/mode ")) {
+            String rest = text.substring(6).trim();
+            if (rest.startsWith("+") || rest.startsWith("-"))
+                rest = current + " " + rest;
+            IrcService.instance.sendRaw("MODE " + rest);
+        } else if (text.startsWith("/topic ")) {
+            IrcService.instance.sendRaw(
+                "TOPIC " + current + " :" + text.substring(7));
+        } else if (text.startsWith("/kick ")) {
+            String[] p = text.substring(6).split(" ", 2);
+            IrcService.instance.sendRaw("KICK " + current
+                + " " + p[0]
+                + (p.length > 1 ? " :" + p[1] : ""));
+        } else if (text.startsWith("/query ")) {
+            switchTo(text.substring(7).trim());
+        } else if (text.startsWith("/notice ")) {
+            String[] p = text.substring(8).split(" ", 2);
+            if (p.length == 2)
+                IrcService.instance.sendRaw(
+                    "NOTICE " + p[0] + " :" + p[1]);
+        } else if (text.startsWith("/raw ")) {
+            IrcService.instance.sendRaw(text.substring(5));
+        } else if (text.startsWith("/")) {
+            IrcService.instance.sendRaw(text.substring(1));
+        } else if (current.startsWith("*")) {
+            Toast.makeText(this,
+                "Type a command, e.g. /ns help",
+                Toast.LENGTH_SHORT).show();
         } else {
             IrcService.instance.sendMsg(current, text);
         }
@@ -752,18 +865,28 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         topicTv.setText(topic);
     }
 
-    private void showTopic() {
-        if (!current.startsWith("#")) return;
+    private String topicText() {
         String topic = strip(IrcService.topics
             .getOrDefault(current, "")).trim();
         String modes = IrcService.chanModes
             .getOrDefault(current, "");
+        String setBy = IrcService.topicSetBy
+            .getOrDefault(current, "");
         String msg = topic.isEmpty() ? "No topic" : topic;
+        if (!setBy.isEmpty())
+            msg += "\n\n- Set by " + setBy;
         if (!modes.isEmpty())
-            msg += "\n\nModes: " + modes;
-        new AlertDialog.Builder(this)
-            .setTitle(current)
-            .setMessage(msg)
+            msg += "\n\nMode: " + modes;
+        return msg;
+    }
+
+    private void showTopic() {
+        if (!current.startsWith("#")) return;
+        if (IrcService.instance != null)
+            IrcService.instance.sendRaw("TOPIC " + current);
+        topicDlg = new AlertDialog.Builder(this)
+            .setTitle("Topic for " + current)
+            .setMessage(topicText())
             .setPositiveButton("OK", null)
             .show();
     }
@@ -1188,9 +1311,11 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(this, channelId)
             : new Notification.Builder(this);
+        String title = l.target.startsWith("#")
+            ? l.nick + " in " + l.target : l.nick;
         Notification n = builder
             .setSmallIcon(android.R.drawable.sym_action_chat)
-            .setContentTitle(l.nick + " in " + l.target)
+            .setContentTitle(title)
             .setContentText(body)
             .setStyle(new Notification.BigTextStyle().bigText(body))
             .setContentIntent(pi)
@@ -1200,6 +1325,9 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     }
 
     private void checkMention(IrcService.Line l) {
+        if (l.target == null || l.target.startsWith("*")) return;
+        if (l.type.equals("mode") || l.type.equals("kick"))
+            return;
         if (l.nick == null || l.nick.equalsIgnoreCase(myNick)) return;
         if (l.type.equals("join") || l.type.equals("part")
                 || l.type.equals("quit") || l.type.equals("nick"))
@@ -1238,7 +1366,13 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         runOnUiThread(() -> { if (ch.equals(current)) rebuildUsers(); });
     }
     @Override public void onTopic(String ch, String topic) {
-        runOnUiThread(() -> { if (ch.equals(current)) updateTopic(); });
+        runOnUiThread(() -> {
+            if (ch.equals(current)) {
+                updateTopic();
+                if (topicDlg != null && topicDlg.isShowing())
+                    topicDlg.setMessage(topicText());
+            }
+        });
     }
     @Override public void onBanList(String ch) {
         runOnUiThread(() -> showBanList(ch));
