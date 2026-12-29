@@ -776,6 +776,9 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             userPanel.setVisibility(View.GONE);
         } else {
             bufferPanel.setVisibility(View.GONE);
+            if (IrcService.instance != null
+                    && current.startsWith("#"))
+                IrcService.instance.sendRaw("WHO " + current);
             rebuildUsers();
             userPanel.setVisibility(View.VISIBLE);
         }
@@ -915,7 +918,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     }
 
     private String banMask(String nick) {
-        String hm = hostmasks.get(nick.toLowerCase());
+        String hm = IrcService.masks.get(nick.toLowerCase());
         if (hm != null && hm.contains("@"))
             return "*!*@" + hm.substring(hm.indexOf('@') + 1);
         return nick + "!*@*";
@@ -928,6 +931,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             "PM", "Whois", "Copy hostmask",
             isIgnored ? "Unignore" : "Ignore"));
         if (hasAccess() && current.startsWith("#")) {
+            items.add("Op (+o)");
+            items.add("Deop (-o)");
             items.add("Voice (+)");
             items.add("Devoice (-)");
             items.add("Kick");
@@ -944,7 +949,7 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                         IrcService.instance.sendRaw("WHOIS " + nick);
                         break;
                     case "Copy hostmask": {
-                        String hm = hostmasks.get(nick.toLowerCase());
+                        String hm = IrcService.masks.get(nick.toLowerCase());
                         String text = hm != null
                             ? nick + "!" + hm : nick + "!*@*";
                         android.content.ClipboardManager cm =
