@@ -966,6 +966,14 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                         Toast.makeText(this, nick + " unignored",
                             Toast.LENGTH_SHORT).show();
                         break;
+                    case "Op (+o)":
+                        IrcService.instance.sendRaw(
+                            "MODE " + current + " +o " + nick);
+                        break;
+                    case "Deop (-o)":
+                        IrcService.instance.sendRaw(
+                            "MODE " + current + " -o " + nick);
+                        break;
                     case "Voice (+)":
                         IrcService.instance.sendRaw(
                             "MODE " + current + " +v " + nick);
