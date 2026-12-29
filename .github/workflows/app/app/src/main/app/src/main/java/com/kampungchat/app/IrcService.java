@@ -23,6 +23,7 @@ public class IrcService extends Service {
         void onLine(Line l);
         void onUsers(String channel);
         void onTopic(String channel, String topic);
+        void onBanList(String channel);
         void onStatus(String s);
         void onWhois(String nick, String info);
     }
@@ -34,6 +35,7 @@ public class IrcService extends Service {
     public static final Map<String, String> topics = new HashMap<>();
     public static final Map<String, String> chanModes = new HashMap<>();
     public static final Map<String, String> masks = new HashMap<>();
+    public static final Map<String, List<String[]>> banLists = new HashMap<>();
     public static final Set<String> ignored = new HashSet<>();
     public static String myNick = "";
     public static boolean connected = false;
@@ -426,6 +428,20 @@ public class IrcService extends Service {
                     chanModes.put(all[2], modes.toString());
                     if (listener != null) listener.onTopic(all[2], topics.getOrDefault(all[2], ""));
                 }
+                break;
+            case "367":
+                if (all.length > 5) {
+                    List<String[]> bl = banLists.get(all[2]);
+                    if (bl == null) {
+                        bl = new ArrayList<>();
+                        banLists.put(all[2], bl);
+                    }
+                    bl.add(new String[]{all[3], all[4], all[5]});
+                }
+                break;
+            case "368":
+                if (all.length > 2 && listener != null)
+                    listener.onBanList(all[2]);
                 break;
             case "352":
                 if (all.length > 6)
