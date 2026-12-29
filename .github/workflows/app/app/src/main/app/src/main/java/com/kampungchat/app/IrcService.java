@@ -414,12 +414,7 @@ public class IrcService extends Service {
                     if (listener != null) listener.onTopic(all[2], stripCodes(trail));
                 }
                 break;
-            case "333":
-                if (all.length > 4)
-                    addLine(new Line(all[2], all[3], "set the topic on " +
-                        new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-                            .format(new Date(num(all[4]) * 1000)), "mode"));
-                break;
+            case "333": break;
             case "324":
                 if (all.length > 3) {
                     StringBuilder modes = new StringBuilder(all[3].replace(":", ""));
