@@ -563,7 +563,15 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                 || ((l.nick == null || l.nick.isEmpty())
                     && (body.contains(" kicked ")
                         || body.contains(" sets mode ")));
-            if (kickMode) {
+            if (l.type.equals("motd")) {
+                if (body.toLowerCase()
+                        .contains("message of the day")) {
+                    appendColored(sb, time, 0xFF7A8494);
+                    appendColored(sb, body + "\n", 0xFFE8ECF1);
+                } else {
+                    appendColored(sb, body + "\n", 0xFFE8ECF1);
+                }
+            } else if (kickMode) {
                 appendColored(sb, time, 0xFF7A8494);
                 String s = (l.nick == null || l.nick.isEmpty()
                     ? body : l.nick + " " + body) + "\n";
@@ -613,7 +621,11 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             }
             prevNick = l.nick;
             lineRanges.add(new int[]{lineStart, sb.length()});
-            if (l.nick == null || l.nick.isEmpty())
+            if (l.type.equals("motd"))
+                lineCopies.add(body.toLowerCase()
+                    .contains("message of the day")
+                    ? time + body : body);
+            else if (l.nick == null || l.nick.isEmpty())
                 lineCopies.add(time + body);
             else if (l.type.equals("action"))
                 lineCopies.add(time + "* " + l.nick + " " + body);
@@ -819,9 +831,6 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     private void rebuildBuffers() {
         if (bufferBox == null) return;
         bufferBox.removeAllViews();
-        TextView head = tv("Chats", 18, 0xFFFFFFFF, true);
-        head.setPadding(0, 0, 0, dp(6));
-        bufferBox.addView(head);
         List<String> names = new ArrayList<>();
         names.add("#kampung");
         synchronized (IrcService.buffers) {
@@ -837,16 +846,16 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             else if (isService(name)) { /* service masuk status */ }
             else chats.add(name);
         }
-        if (!channels.isEmpty()) {
-            bufferHeader("CHANNELS");
-            for (String name : channels) addBufferRow(name);
-        }
         if (!services.isEmpty()) {
             bufferHeader("SERVICE");
             for (String name : services) addBufferRow(name);
         }
+        if (!channels.isEmpty()) {
+            bufferHeader("CHANNELS");
+            for (String name : channels) addBufferRow(name);
+        }
         if (!chats.isEmpty()) {
-            bufferHeader("CHATS");
+            bufferHeader("PM");
             for (String name : chats) addBufferRow(name);
         }
         TextView disc = tv("Disconnect", 16, 0xFFE57373, false);
