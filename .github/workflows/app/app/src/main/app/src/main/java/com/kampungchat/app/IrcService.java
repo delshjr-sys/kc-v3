@@ -33,6 +33,7 @@ public class IrcService extends Service {
     public static final Map<String, List<Line>> buffers = new LinkedHashMap<>();
     public static final Map<String, Map<String, String>> users = new HashMap<>();
     public static final Map<String, String> topics = new HashMap<>();
+    public static final Map<String, String> topicSetBy = new HashMap<>();
     public static final Map<String, String> chanModes = new HashMap<>();
     public static final Map<String, String> masks = new HashMap<>();
     public static final Map<String, List<String[]>> banLists = new HashMap<>();
@@ -402,6 +403,9 @@ public class IrcService extends Service {
                 break;
             case "TOPIC":
                 topics.put(arg, stripCodes(trail));
+                topicSetBy.put(arg, fromNick + " on "
+                    + new SimpleDateFormat("dd MMM yyyy HH:mm:ss", Locale.ENGLISH)
+                        .format(new Date()));
                 addLine(new Line(arg, fromNick, "changed topic to: " + stripCodes(trail), "mode"));
                 if (listener != null) listener.onTopic(arg, stripCodes(trail));
                 break;
@@ -414,7 +418,18 @@ public class IrcService extends Service {
                     if (listener != null) listener.onTopic(all[2], stripCodes(trail));
                 }
                 break;
-            case "333": break;
+            case "333":
+                if (all.length > 4) {
+                    String setter = all[3].split("!")[0];
+                    String when = new SimpleDateFormat(
+                        "dd MMM yyyy HH:mm:ss", Locale.ENGLISH)
+                        .format(new Date(num(all[4]) * 1000));
+                    topicSetBy.put(all[2], setter + " on " + when);
+                    if (listener != null)
+                        listener.onTopic(all[2],
+                            topics.getOrDefault(all[2], ""));
+                }
+                break;
             case "324":
                 if (all.length > 3) {
                     StringBuilder modes = new StringBuilder(all[3].replace(":", ""));
