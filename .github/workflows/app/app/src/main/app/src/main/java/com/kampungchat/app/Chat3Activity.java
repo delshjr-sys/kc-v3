@@ -755,26 +755,18 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     }
 
     private void showTopic() {
-        String topic = strip(
-            IrcService.topics.getOrDefault(current, "")).trim();
+        if (!current.startsWith("#")) return;
+        String topic = strip(IrcService.topics
+            .getOrDefault(current, "")).trim();
         String modes = IrcService.chanModes
             .getOrDefault(current, "");
+        String msg = topic.isEmpty() ? "No topic" : topic;
         if (!modes.isEmpty())
-            topic = "Modes: " + modes
-                + (topic.isEmpty() ? "" : "\n\n" + topic);
+            msg += "\n\nModes: " + modes;
         new AlertDialog.Builder(this)
             .setTitle(current)
-            .setMessage(topic.isEmpty() ? "No topic" : topic)
+            .setMessage(msg)
             .setPositiveButton("OK", null)
-            .setNeutralButton("Copy", (d, which) -> {
-                android.content.ClipboardManager cm =
-                    (android.content.ClipboardManager)
-                    getSystemService(CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(
-                    ClipData.newPlainText("topic", topic));
-                Toast.makeText(this, "Topic copied",
-                    Toast.LENGTH_SHORT).show();
-            })
             .show();
     }
 
