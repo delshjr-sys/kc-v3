@@ -1041,8 +1041,18 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             return "*!*@" + hm.substring(hm.indexOf('@') + 1);
         return nick + "!*@*";
     }
-
+    
     private void userMenu(String nick) {
+        Map<String, String> dbg = IrcService.users.get(current);
+        String myPrefix = "?";
+        if (dbg != null)
+            for (Map.Entry<String, String> e : dbg.entrySet())
+                if (e.getKey().equalsIgnoreCase(IrcService.myNick))
+                    myPrefix = "[" + e.getValue() + "]";
+        Toast.makeText(this, "me=" + IrcService.myNick
+            + " prefix=" + myPrefix
+            + " access=" + hasAccess()
+            + " chan=" + current, Toast.LENGTH_LONG).show();
         boolean isIgnored =
             IrcService.ignored.contains(nick.toLowerCase());
         List<String> items = new ArrayList<>(Arrays.asList(
