@@ -358,6 +358,7 @@ public class IrcService extends Service {
                 if (fromNick.equalsIgnoreCase(myNick)) {
                     sendRaw("MODE " + ch);
                     sendRaw("TOPIC " + ch);
+                    sendRaw("WHO " + ch);
                 }
                 if (listener != null) listener.onUsers(ch);
                 break;
@@ -425,6 +426,11 @@ public class IrcService extends Service {
                     chanModes.put(all[2], modes.toString());
                     if (listener != null) listener.onTopic(all[2], topics.getOrDefault(all[2], ""));
                 }
+                break;
+            case "352":
+                if (all.length > 6)
+                    masks.put(all[6].toLowerCase(),
+                        all[3] + "@" + all[4]);
                 break;
             case "353": {
                 if (all.length < 4) break;
