@@ -592,8 +592,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
         } else if (text.startsWith("/part")) {
             closeBuffer(current);
         } else if (text.startsWith("/me ")) {
-            IrcService.instance.sendRaw("PRIVMSG " + current
-                + " :\u0001ACTION " + text.substring(4) + "\u0001");
+            IrcService.instance.sendAction(
+                current, text.substring(4));
         } else if (text.startsWith("/nick ")) {
             IrcService.instance.sendRaw(
                 "NICK " + text.substring(6).trim());
