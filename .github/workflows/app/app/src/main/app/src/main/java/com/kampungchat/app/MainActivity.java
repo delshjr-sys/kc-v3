@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
 
     GradientDrawable cardBg() {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(CARD); g.setCornerRadius(dp(18));
+        g.setColor(CARD); g.setCornerRadius(dp(16));
         g.setStroke(dp(1), LINE);
         return g;
     }
@@ -135,32 +135,32 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setBackground(cardBg());
-        l.setPadding(dp(20), dp(18), dp(20), dp(18));
+        l.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.setMargins(0, dp(10), 0, dp(10));
+        p.setMargins(0, dp(6), 0, dp(6));
         l.setLayoutParams(p);
         return l;
     }
 
-    TextView label(String s) { TextView t = text(s, 12, GOLD, true); t.setLetterSpacing(0.12f); return t; }
+    TextView label(String s) { TextView t = text(s, 11, GOLD, true); t.setLetterSpacing(0.12f); return t; }
 
     View makeHome() {
         ScrollView sv = new ScrollView(this);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(20), dp(18), dp(20), dp(18));
+        l.setPadding(dp(16), dp(12), dp(16), dp(12));
 
         l.addView(label("WELCOME"));
-        TextView sub = text("A warm, nostalgic Malaysian community space bringing together real-time kampung chatting and live community radio streaming in one lightweight mobile app.", 16, GREY, false);
-        sub.setPadding(0, dp(10), 0, dp(8)); l.addView(sub);
+        TextView sub = text("A warm, nostalgic Malaysian community space bringing together real-time kampung chatting and live community radio streaming in one lightweight mobile app.", 14, GREY, false);
+        sub.setPadding(0, dp(6), 0, dp(8)); l.addView(sub);
 
         Button chat = new Button(this);
         chat.setText("💬 Chatroom");
-        chat.setTextSize(17); chat.setTextColor(Color.BLACK); chat.setTypeface(null, Typeface.BOLD);
-        GradientDrawable gb = new GradientDrawable(); gb.setColor(GOLD); gb.setCornerRadius(dp(14));
+        chat.setTextSize(15); chat.setTextColor(Color.BLACK); chat.setTypeface(null, Typeface.BOLD);
+        GradientDrawable gb = new GradientDrawable(); gb.setColor(GOLD); gb.setCornerRadius(dp(12));
         chat.setBackground(gb);
         chat.setOnClickListener(v -> show(1));
-        l.addView(chat, new LinearLayout.LayoutParams(-1, dp(58)));
+        l.addView(chat, new LinearLayout.LayoutParams(-1, dp(46)));
 
         LinearLayout rules = card();
         rules.addView(label("COMMUNITY RULES"));
@@ -171,15 +171,15 @@ public class MainActivity extends Activity {
             "Enjoy the radio while you chat! Use headphones for the best experience."
         };
         for (int i = 0; i < r.length; i++) {
-            TextView t = text((i + 1) + " " + r[i], 15, Color.WHITE, false);
-            t.setPadding(0, dp(12), 0, 0); rules.addView(t);
+            TextView t = text((i + 1) + " " + r[i], 13, Color.WHITE, false);
+            t.setPadding(0, dp(8), 0, 0); rules.addView(t);
         }
         l.addView(rules);
 
         LinearLayout info = card();
         info.addView(label("VISIT OFFICIAL WEBSITE"));
-        TextView it = text("kampungchat.org", 22, Color.WHITE, true);
-        it.setPadding(0, dp(8), 0, 0); info.addView(it);
+        TextView it = text("kampungchat.org", 18, Color.WHITE, true);
+        it.setPadding(0, dp(4), 0, 0); info.addView(it);
         info.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.kampungchat.org"))));
         l.addView(info);
 
@@ -204,20 +204,20 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         chatChooser = new LinearLayout(this);
         chatChooser.setOrientation(LinearLayout.VERTICAL);
-        chatChooser.setPadding(dp(20), dp(18), dp(20), dp(18));
+        chatChooser.setPadding(dp(16), dp(12), dp(16), dp(12));
         chatChooser.addView(label("COMMUNITY CHAT"));
-        chatChooser.addView(text("Choose a room", 34, Color.WHITE, true));
-        TextView sub = text("Join a real-time conversation in any official KampungChat room. Keep personal details out of public chat.", 16, GREY, false);
-        sub.setPadding(0, dp(10), 0, dp(8)); chatChooser.addView(sub);
+        chatChooser.addView(text("Choose a room", 26, Color.WHITE, true));
+        TextView sub = text("Join a real-time conversation in any official KampungChat room. Keep personal details out of public chat.", 14, GREY, false);
+        sub.setPadding(0, dp(6), 0, dp(4)); chatChooser.addView(sub);
         chatChooser.addView(roomCard("CHATROOM 1", "Enter the first official room", "https://kampungchat.org/chatroom-1/"));
         chatChooser.addView(roomCard("CHATROOM 2", "Enter the second official room", "https://kampungchat.org/chatroom-2/"));
 
         LinearLayout c3 = card();
         c3.addView(label("OTHER OPTIONAL ROOM"));
-        TextView c3t = text("CHATROOM 3", 28, Color.WHITE, true);
-        c3t.setPadding(0, dp(8), 0, 0); c3.addView(c3t);
-        TextView c3d = text("Native version, stays online when you switch apps →", 15, GREY, false);
-        c3d.setPadding(0, dp(8), 0, 0); c3.addView(c3d);
+        TextView c3t = text("CHATROOM 3", 22, Color.WHITE, true);
+        c3t.setPadding(0, dp(4), 0, 0); c3.addView(c3t);
+        TextView c3d = text("Native version, stays online when you switch apps →", 13, GREY, false);
+        c3d.setPadding(0, dp(4), 0, 0); c3.addView(c3d);
         c3.setOnClickListener(v -> startActivity(new Intent(this, Chat3Activity.class)));
         chatChooser.addView(c3);
 
@@ -247,10 +247,10 @@ public class MainActivity extends Activity {
     View roomCard(String title, String desc, String url) {
         LinearLayout c = card();
         c.addView(label("OFFICIAL ROOM"));
-        TextView t = text(title, 28, Color.WHITE, true);
-        t.setPadding(0, dp(8), 0, 0); c.addView(t);
-        TextView d = text(desc + " →", 15, GREY, false);
-        d.setPadding(0, dp(8), 0, 0); c.addView(d);
+        TextView t = text(title, 22, Color.WHITE, true);
+        t.setPadding(0, dp(4), 0, 0); c.addView(t);
+        TextView d = text(desc + " →", 13, GREY, false);
+        d.setPadding(0, dp(4), 0, 0); c.addView(d);
         c.setOnClickListener(v -> {
             Object[] tag = (Object[]) ((View) c.getParent().getParent().getParent()).getTag();
             ((View) tag[0]).setVisibility(View.GONE);
@@ -265,17 +265,17 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(20), dp(18), dp(20), dp(18));
+        l.setPadding(dp(16), dp(12), dp(16), dp(12));
         l.addView(label("LIVE RADIO"));
-        l.addView(text("KCFM Official Radio", 34, Color.WHITE, true));
-        TextView sub = text("Listen to the official KampungChat radio stream.", 16, GREY, false);
-        sub.setPadding(0, dp(10), 0, dp(8)); l.addView(sub);
+        l.addView(text("KCFM Official Radio", 26, Color.WHITE, true));
+        TextView sub = text("Listen to the official KampungChat radio stream.", 14, GREY, false);
+        sub.setPadding(0, dp(6), 0, dp(4)); l.addView(sub);
         LinearLayout c = card();
         c.addView(label("OFFICIAL SERVICE"));
-        TextView t = text("stream.kcfm.org", 22, Color.WHITE, true);
-        t.setPadding(0, dp(8), 0, dp(12)); c.addView(t);
+        TextView t = text("stream.kcfm.org", 18, Color.WHITE, true);
+        t.setPadding(0, dp(4), 0, dp(8)); c.addView(t);
         radioWeb = makeWeb("https://stream.kcfm.org");
-        c.addView(radioWeb, new LinearLayout.LayoutParams(-1, dp(460)));
+        c.addView(radioWeb, new LinearLayout.LayoutParams(-1, dp(270)));
         l.addView(c);
         sv.addView(l);
         return sv;
