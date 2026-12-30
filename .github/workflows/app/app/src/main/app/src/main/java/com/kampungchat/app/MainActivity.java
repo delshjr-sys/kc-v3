@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
         SwipePager(Context c) {
             super(c);
             slop = ViewConfiguration.get(c).getScaledTouchSlop();
+            setClickable(true);
         }
 
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
@@ -71,18 +72,23 @@ public class MainActivity extends Activity {
                     downX = e.getX(); downY = e.getY();
                     downTime = e.getEventTime();
                     dragging = false;
-                    return super.dispatchTouchEvent(e);
+                    super.dispatchTouchEvent(e);
+                    return true;
                 case MotionEvent.ACTION_MOVE: {
                     float dx = e.getX() - downX;
                     float dy = e.getY() - downY;
                     if (!dragging) {
                         if (Math.abs(dx) <= slop
-                                || Math.abs(dx) <= Math.abs(dy) * 1.2f)
-                            return super.dispatchTouchEvent(e);
+                                || Math.abs(dx) <= Math.abs(dy) * 1.2f) {
+                            super.dispatchTouchEvent(e);
+                            return true;
+                        }
                         dir = dx < 0 ? 1 : -1;
                         target = current + dir;
-                        if (target < 0 || target > 3)
-                            return super.dispatchTouchEvent(e);
+                        if (target < 0 || target > 3) {
+                            super.dispatchTouchEvent(e);
+                            return true;
+                        }
                         dragging = true;
                         pages[target].setVisibility(View.VISIBLE);
                         pages[target].setTranslationX(dir * getWidth());
@@ -100,7 +106,10 @@ public class MainActivity extends Activity {
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
-                    if (!dragging) return super.dispatchTouchEvent(e);
+                    if (!dragging) {
+                        super.dispatchTouchEvent(e);
+                        return true;
+                    }
                     float dx = e.getX() - downX;
                     long dt = e.getEventTime() - downTime;
                     boolean flick = dt < 250 && Math.abs(dx) > dp(50);
@@ -111,7 +120,8 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 default:
-                    return super.dispatchTouchEvent(e);
+                    super.dispatchTouchEvent(e);
+                    return true;
             }
         }
 
