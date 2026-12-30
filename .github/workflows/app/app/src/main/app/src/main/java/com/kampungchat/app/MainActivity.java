@@ -64,58 +64,55 @@ public class MainActivity extends Activity {
             slop = ViewConfiguration.get(c).getScaledTouchSlop();
         }
 
-        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
             if (animating) return true;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getX(); downY = e.getY();
                     downTime = e.getEventTime();
                     dragging = false;
-                    return false;
-                case MotionEvent.ACTION_MOVE:
+                    return super.dispatchTouchEvent(e);
+                case MotionEvent.ACTION_MOVE: {
                     float dx = e.getX() - downX;
                     float dy = e.getY() - downY;
-                    if (Math.abs(dx) > slop
-                            && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                    if (!dragging) {
+                        if (Math.abs(dx) <= slop
+                                || Math.abs(dx) <= Math.abs(dy) * 1.2f)
+                            return super.dispatchTouchEvent(e);
                         dir = dx < 0 ? 1 : -1;
                         target = current + dir;
-                        if (target < 0 || target > 3) return false;
+                        if (target < 0 || target > 3)
+                            return super.dispatchTouchEvent(e);
                         dragging = true;
                         pages[target].setVisibility(View.VISIBLE);
                         pages[target].setTranslationX(dir * getWidth());
-                        getParent().requestDisallowInterceptTouchEvent(true);
-                        return true;
+                        MotionEvent cancel = MotionEvent.obtain(e);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
                     }
-                    return false;
-                default:
-                    return false;
-            }
-        }
-
-        @Override public boolean onTouchEvent(MotionEvent e) {
-            if (!dragging) return super.onTouchEvent(e);
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_MOVE: {
-                    float dx = e.getX() - downX;
-                    if (dir > 0) dx = Math.min(0, Math.max(-getWidth(), dx));
-                    else dx = Math.max(0, Math.min(getWidth(), dx));
-                    pages[current].setTranslationX(dx);
-                    pages[target].setTranslationX(dir * getWidth() + dx);
+                    float move = dx;
+                    if (dir > 0) move = Math.min(0, Math.max(-getWidth(), move));
+                    else move = Math.max(0, Math.min(getWidth(), move));
+                    pages[current].setTranslationX(move);
+                    pages[target].setTranslationX(dir * getWidth() + move);
                     return true;
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
+                    if (!dragging) return super.dispatchTouchEvent(e);
                     float dx = e.getX() - downX;
                     long dt = e.getEventTime() - downTime;
                     boolean flick = dt < 250 && Math.abs(dx) > dp(50);
                     boolean go = e.getActionMasked() == MotionEvent.ACTION_UP
                         && (flick || Math.abs(dx) > getWidth() / 4f);
-                    settle(go);
                     dragging = false;
+                    settle(go);
                     return true;
                 }
+                default:
+                    return super.dispatchTouchEvent(e);
             }
-            return true;
         }
 
         void settle(boolean go) {
@@ -284,7 +281,7 @@ public class MainActivity extends Activity {
         l.setPadding(dp(16), dp(14), dp(16), dp(10));
 
         l.addView(label("WELCOME"));
-        TextView sub = text("A warm, nostalgic Malaysian community space bringing together real-time kampung chatting and live community radio streaming in one lightweight mobile app.", 16, GREY, false);
+        TextView sub = text("A warm, nostalgic Malaysian community space bringing together real-time kampung chatting and live community radio streaming in one lightweight mobile app.", 15, GREY, false);
         sub.setPadding(0, dp(8), 0, dp(10)); l.addView(sub);
 
         Button chat = new Button(this);
@@ -304,7 +301,7 @@ public class MainActivity extends Activity {
             "Enjoy the radio while you chat! Use headphones for the best experience."
         };
         for (int i = 0; i < r.length; i++) {
-            TextView t = text((i + 1) + " " + r[i], 16, Color.WHITE, false);
+            TextView t = text((i + 1) + " " + r[i], 15, Color.WHITE, false);
             t.setPadding(0, dp(12), 0, 0); rules.addView(t);
         }
         fill(rules, 1);
