@@ -1,6 +1,7 @@
 package com.kampungchat.app;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -8,18 +9,17 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Base64;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -36,23 +36,142 @@ public class MainActivity extends Activity {
     static final int GREY = Color.parseColor("#BDBDBD");
     static final int LINE = Color.parseColor("#2A2A2A");
 
-    HorizontalScrollView pager;
+    SwipePager pager;
     Button[] nav = new Button[4];
     View[] pages = new View[4];
     WebView chatWeb, radioWeb, registerWeb;
     LinearLayout chatChooser;
     int current = 0;
-    final Handler handler = new Handler(Looper.getMainLooper());
-    Runnable snapTask;
 
     int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
-    int pageWidth() { return getResources().getDisplayMetrics().widthPixels; }
 
     GradientDrawable cardBg() {
         GradientDrawable g = new GradientDrawable();
         g.setColor(CARD); g.setCornerRadius(dp(18));
         g.setStroke(dp(1), LINE);
         return g;
+    }
+
+    class SwipePager extends FrameLayout {
+        float downX, downY;
+        long downTime;
+        boolean dragging, animating;
+        int dir, target;
+        final int slop;
+
+        SwipePager(Context c) {
+            super(c);
+            slop = ViewConfiguration.get(c).getScaledTouchSlop();
+        }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (animating) return true;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getX(); downY = e.getY();
+                    downTime = e.getEventTime();
+                    dragging = false;
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = e.getX() - downX;
+                    float dy = e.getY() - downY;
+                    if (Math.abs(dx) > slop
+                            && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                        dir = dx < 0 ? 1 : -1;
+                        target = current + dir;
+                        if (target < 0 || target > 3) return false;
+                        dragging = true;
+                        pages[target].setVisibility(View.VISIBLE);
+                        pages[target].setTranslationX(dir * getWidth());
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                        return true;
+                    }
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (!dragging) return super.onTouchEvent(e);
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getX() - downX;
+                    if (dir > 0) dx = Math.min(0, Math.max(-getWidth(), dx));
+                    else dx = Math.max(0, Math.min(getWidth(), dx));
+                    pages[current].setTranslationX(dx);
+                    pages[target].setTranslationX(dir * getWidth() + dx);
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    float dx = e.getX() - downX;
+                    long dt = e.getEventTime() - downTime;
+                    boolean flick = dt < 250 && Math.abs(dx) > dp(50);
+                    boolean go = e.getActionMasked() == MotionEvent.ACTION_UP
+                        && (flick || Math.abs(dx) > getWidth() / 4f);
+                    settle(go);
+                    dragging = false;
+                    return true;
+                }
+            }
+            return true;
+        }
+
+        void settle(boolean go) {
+            animating = true;
+            int old = current;
+            int tgt = target;
+            if (go) {
+                current = tgt;
+                for (int i = 0; i < 4; i++)
+                    nav[i].setTextColor(i == current ? GOLD : Color.WHITE);
+            }
+            pages[old].animate()
+                .translationX(go ? -dir * getWidth() : 0)
+                .setDuration(260).start();
+            pages[tgt].animate()
+                .translationX(go ? 0 : dir * getWidth())
+                .setDuration(260)
+                .withEndAction(() -> {
+                    if (go) {
+                        pages[old].setVisibility(View.GONE);
+                        pages[old].setTranslationX(0);
+                    } else {
+                        pages[tgt].setVisibility(View.GONE);
+                        pages[tgt].setTranslationX(0);
+                    }
+                    animating = false;
+                }).start();
+        }
+
+        void slideTo(int idx) {
+            if (animating || idx == current) {
+                for (int i = 0; i < 4; i++)
+                    nav[i].setTextColor(i == idx ? GOLD : Color.WHITE);
+                return;
+            }
+            animating = true;
+            dir = idx > current ? 1 : -1;
+            target = idx;
+            int old = current;
+            current = idx;
+            for (int i = 0; i < 4; i++)
+                nav[i].setTextColor(i == current ? GOLD : Color.WHITE);
+            pages[target].setVisibility(View.VISIBLE);
+            pages[target].setTranslationX(dir * getWidth());
+            pages[old].animate()
+                .translationX(-dir * getWidth())
+                .setDuration(300).start();
+            pages[target].animate()
+                .translationX(0)
+                .setDuration(300)
+                .withEndAction(() -> {
+                    pages[old].setVisibility(View.GONE);
+                    pages[old].setTranslationX(0);
+                    animating = false;
+                }).start();
+        }
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -84,31 +203,16 @@ public class MainActivity extends Activity {
         root.addView(header);
         root.addView(divider());
 
-        pager = new HorizontalScrollView(this);
-        pager.setHorizontalScrollBarEnabled(false);
-        pager.setFillViewport(true);
-        LinearLayout strip = new LinearLayout(this);
-        strip.setOrientation(LinearLayout.HORIZONTAL);
+        pager = new SwipePager(this);
         pages[0] = makeHome(); pages[1] = makeChat();
         pages[2] = makeRadio(); pages[3] = makeRegister();
-        for (View p : pages)
-            strip.addView(p, new LinearLayout.LayoutParams(
-                pageWidth(), LinearLayout.LayoutParams.MATCH_PARENT));
-        pager.addView(strip, new HorizontalScrollView.LayoutParams(
-            pageWidth() * 4, HorizontalScrollView.LayoutParams.MATCH_PARENT));
-        pager.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
-            if (snapTask != null) handler.removeCallbacks(snapTask);
-            snapTask = () -> {
-                int idx = Math.round((float) pager.getScrollX() / pageWidth());
-                if (idx < 0) idx = 0;
-                if (idx > 3) idx = 3;
-                current = idx;
-                for (int i = 0; i < 4; i++)
-                    nav[i].setTextColor(i == idx ? GOLD : Color.WHITE);
-                pager.smoothScrollTo(idx * pageWidth(), 0);
-            };
-            handler.postDelayed(snapTask, 120);
-        });
+        int start = getIntent().getIntExtra("tab", 0);
+        if (start < 0 || start > 3) start = 0;
+        current = start;
+        for (int i = 0; i < 4; i++) {
+            pages[i].setVisibility(i == start ? View.VISIBLE : View.GONE);
+            pager.addView(pages[i], new FrameLayout.LayoutParams(-1, -1));
+        }
         root.addView(pager, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // Footer above navigation, all tabs
@@ -125,14 +229,13 @@ public class MainActivity extends Activity {
             final int idx = i;
             nav[i] = new Button(this);
             nav[i].setText(labels[i]); nav[i].setTextSize(11);
+            nav[i].setTextColor(i == start ? GOLD : Color.WHITE);
             nav[i].setBackgroundColor(Color.TRANSPARENT);
             nav[i].setOnClickListener(v -> show(idx));
             bar.addView(nav[i], new LinearLayout.LayoutParams(0, dp(64), 1));
         }
         root.addView(bar);
         setContentView(root);
-        int start = getIntent().getIntExtra("tab", 0);
-        pager.post(() -> show(start));
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -145,10 +248,7 @@ public class MainActivity extends Activity {
 
     void show(int idx) {
         if (idx < 0 || idx > 3) idx = 0;
-        current = idx;
-        for (int i = 0; i < 4; i++)
-            nav[i].setTextColor(i == idx ? GOLD : Color.WHITE);
-        if (pager != null) pager.smoothScrollTo(idx * pageWidth(), 0);
+        if (pager != null) pager.slideTo(idx);
     }
 
     TextView text(String s, int size, int color, boolean bold) {
@@ -184,7 +284,7 @@ public class MainActivity extends Activity {
         l.setPadding(dp(16), dp(14), dp(16), dp(10));
 
         l.addView(label("WELCOME"));
-        TextView sub = text("A warm, nostalgic Malaysian community space bringing together real-time kampung chatting and live community radio streaming in one lightweight mobile app.", 15, GREY, false);
+        TextView sub = text("A warm, nostalgic Malaysian community space bringing together real-time kampung chatting and live community radio streaming in one lightweight mobile app.", 16, GREY, false);
         sub.setPadding(0, dp(8), 0, dp(10)); l.addView(sub);
 
         Button chat = new Button(this);
@@ -204,7 +304,7 @@ public class MainActivity extends Activity {
             "Enjoy the radio while you chat! Use headphones for the best experience."
         };
         for (int i = 0; i < r.length; i++) {
-            TextView t = text((i + 1) + " " + r[i], 14, Color.WHITE, false);
+            TextView t = text((i + 1) + " " + r[i], 16, Color.WHITE, false);
             t.setPadding(0, dp(12), 0, 0); rules.addView(t);
         }
         fill(rules, 1);
