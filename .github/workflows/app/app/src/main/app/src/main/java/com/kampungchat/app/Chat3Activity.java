@@ -888,7 +888,33 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
             .setTitle("Topic for " + current)
             .setMessage(topicText())
             .setPositiveButton("OK", null)
+            .setNeutralButton("Edit", (d, w) -> editTopic())
             .show();
+    }
+
+    private void editTopic() {
+        String topic = strip(IrcService.topics
+            .getOrDefault(current, "")).trim();
+        EditText et = new EditText(this);
+        et.setText(topic);
+        et.setSelection(et.getText().length());
+        et.setHint("Topic for " + current);
+        et.setTextColor(0xFFFFFFFF);
+        et.setHintTextColor(0xFF5A6270);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(dp(20), dp(8), dp(20), 0);
+        wrap.addView(et, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+            .setTitle("Edit topic")
+            .setView(wrap)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("SAVE", (d, w) -> {
+                if (IrcService.instance != null)
+                    IrcService.instance.sendRaw("TOPIC " + current
+                        + " :" + et.getText().toString());
+            }).show();
     }
 
     private void switchTo(String name) {
@@ -936,15 +962,91 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
     }
 
     private void channelMenu() {
-        String[] items = {"Unban"};
+        String[] items = {"Edit topic", "Ban list",
+            "Ignore list", "Clear chat", "Leave \u00D7"};
         new AlertDialog.Builder(this).setTitle(current)
             .setItems(items, (d, which) -> {
-                if (IrcService.instance == null) return;
-                IrcService.banLists.put(current, new ArrayList<>());
-                IrcService.instance.sendRaw(
-                    "MODE " + current + " +b");
-                Toast.makeText(this, "Loading ban list...",
+                switch (items[which]) {
+                    case "Edit topic":
+                        editTopic();
+                        break;
+                    case "Ban list":
+                        if (IrcService.instance == null) return;
+                        IrcService.banLists.put(current,
+                            new ArrayList<>());
+                        IrcService.instance.sendRaw(
+                            "MODE " + current + " +b");
+                        Toast.makeText(this,
+                            "Loading ban list...",
+                            Toast.LENGTH_SHORT).show();
+                        break;
+                    case "Ignore list":
+                        showIgnoreList();
+                        break;
+                    case "Clear chat":
+                        clearChat();
+                        break;
+                    case "Leave \u00D7":
+                        closeBuffer(current);
+                        break;
+                }
+            }).show();
+    }
+
+    private void showIgnoreList() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+        List<String> list =
+            new ArrayList<>(IrcService.ignored);
+        Collections.sort(list, String.CASE_INSENSITIVE_ORDER);
+        if (list.isEmpty())
+            box.addView(tv("No ignored users",
+                15, 0xFF9AA3B2, false));
+        for (String nick : list) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(10), 0, dp(10));
+            TextView t = tv(nick, 16, 0xFFFFFFFF, false);
+            t.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            row.addView(t);
+            TextView x = tv("\u00D7", 26, 0xFFE57373, false);
+            x.setGravity(Gravity.CENTER);
+            x.setPadding(dp(14), dp(6), dp(6), dp(6));
+            x.setOnClickListener(v -> {
+                IrcService.ignored.remove(nick);
+                row.setVisibility(View.GONE);
+                Toast.makeText(this, nick + " unignored",
                     Toast.LENGTH_SHORT).show();
+            });
+            row.addView(x);
+            box.addView(row);
+        }
+        sv.addView(box);
+        new AlertDialog.Builder(this)
+            .setTitle("Ignore list")
+            .setView(sv)
+            .setPositiveButton("CLOSE", null)
+            .show();
+    }
+
+    private void clearChat() {
+        new AlertDialog.Builder(this)
+            .setTitle("Clear history for " + current + "?")
+            .setMessage("This cannot be undone.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("CLEAR HISTORY", (d, w) -> {
+                synchronized (IrcService.buffers) {
+                    List<IrcService.Line> list =
+                        IrcService.buffers.get(current);
+                    if (list != null) list.clear();
+                }
+                selectedLines.clear();
+                updateSelectBar();
+                rebuild();
             }).show();
     }
 
@@ -1262,7 +1364,8 @@ public class Chat3Activity extends Activity implements IrcService.Listener {
                         IrcService.instance.sendRaw("MODE " + current
                             + " +b " + banMask(nick));
                         IrcService.instance.sendRaw(
-                            "KICK " + current + " " + nick);
+                            "KICK " + current + " " + nick
+                            + " :Banned");
                         break;
                 }
             });
